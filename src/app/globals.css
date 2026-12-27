@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --bg: #eef2ef;
+  --card: #ffffff;
+  --line: #d9e0db;
+  --ink: #14201a;
+  --muted: #5b6961;
+  --accent: #14663f;
+  --on-accent: #ffffff;
+  --track: #dfe6e1;
+  --over: #b3400e;
+  --protein: #2f6fd0;
+  --carbs: #b7791f;
+  --fat: #a2458f;
+  --keyboard: 0px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1310;
+    --card: #171f1a;
+    --line: #2a352e;
+    --ink: #e9f0eb;
+    --muted: #9aaaa0;
+    --accent: #63cf97;
+    --on-accent: #06180e;
+    --track: #29342d;
+    --over: #ff9563;
+    --protein: #7eaaf2;
+    --carbs: #e5b25a;
+    --fat: #dc8fcb;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-track: var(--track);
+  --color-over: var(--over);
+  --color-protein: var(--protein);
+  --color-carbs: var(--carbs);
+  --color-fat: var(--fat);
+  --font-sans: ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    /* Stops Android from treating a day swipe as Back. */
+    overscroll-behavior: none;
+  }
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+  }
+  button,
+  a,
+  summary {
+    touch-action: manipulation;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  /* 16px stops iPhone Safari from zooming in on focus. */
+  input,
+  select {
+    font-size: 1rem;
+  }
+}
+
+@utility card {
+  @apply rounded-2xl border border-line bg-card;
+}
+@utility field {
+  @apply min-h-12 w-full rounded-xl border border-line bg-bg px-3 text-ink placeholder:text-muted;
+}
+@utility btn {
+  @apply flex min-h-12 items-center justify-center rounded-xl px-4 font-semibold disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-accent text-on-accent;
+}
+@utility btn-quiet {
+  @apply btn border border-line bg-card text-ink;
+}
+
+dialog.sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 32rem;
+  max-height: calc(100dvh - var(--keyboard) - 2rem);
+  margin-bottom: var(--keyboard);
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+}
+dialog.sheet::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.sheet[open] {
+    animation: rise 0.18s ease-out;
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(2rem);
+      opacity: 0;
+    }
+  }
+}

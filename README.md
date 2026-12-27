@@ -1,0 +1,81 @@
+# Fattrack
+
+A personal calorie and macro tracker for one person, built to be used on a phone.
+
+Next.js (App Router), TypeScript, Tailwind and Postgres with Prisma. Hosted on Railway.
+
+## Run it on your computer
+
+You need Node 22.18 or later and Postgres.
+
+```sh
+npm install
+cp .env.example .env      # then fill it in, see below
+npm run hash-passcode     # prints PASSCODE_HASH and SESSION_SECRET
+npm run db:migrate
+npm run dev               # http://localhost:3000
+```
+
+## Environment variables
+
+| Name | What it is |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string |
+| `PASSCODE_HASH` | Scrypt hash of your passcode, from `npm run hash-passcode` |
+| `SESSION_SECRET` | At least 32 random characters. Signs the sign-in cookie. |
+
+These are read on the server only. Never commit `.env`.
+
+**Change your passcode:** run `npm run hash-passcode`, replace `PASSCODE_HASH`, and redeploy. Every device is signed out.
+
+**Locked out:** five wrong tries from one address, or 30 in total, block sign-in for 15 minutes. Devices that are already signed in keep working.
+
+## Deploy to Railway
+
+1. Create a project with a Postgres database and a service connected to this GitHub repository.
+2. Set the service's variables: `DATABASE_URL` to `${{Postgres.DATABASE_URL}}`, plus `PASSCODE_HASH` and `SESSION_SECRET`.
+3. In the service's settings, set the pre-deploy command to `npm run db:migrate` and the health check path to `/api/health`.
+4. Generate a public domain. Phone cameras and installing the app both need its HTTPS address.
+
+After that, each push to `main` deploys on its own.
+
+**Install it on your phone:** open the site, then use Share > Add to Home Screen in iPhone Safari, or menu > Add to Home screen in Android Chrome.
+
+## Back up the database
+
+Railway can back up the Postgres volume on a schedule, depending on your plan. Open the Postgres service and look under Backups.
+
+To keep your own copy, use `pg_dump` with the database's public connection string from the Postgres service's Variables tab. Your `pg_dump` version must be the same as the server's or newer.
+
+```sh
+pg_dump "$DATABASE_PUBLIC_URL" --format=custom --file="fattrack-$(date +%F).dump"
+```
+
+To restore into an empty database:
+
+```sh
+pg_restore --no-owner --dbname="$TARGET_DATABASE_URL" fattrack-2026-12-27.dump
+```
+
+## Tests
+
+```sh
+npm test
+npm run typecheck
+```
+
+The sign-in rate limit tests need a disposable, migrated database, and are skipped without one:
+
+```sh
+DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
+TEST_DATABASE_URL="postgresql://..." npm test
+```
+
+## How the numbers work
+
+- **Nutrition is stored per 100 g or 100 ml**, plus a serving size. Foods with no known weight are stored per serving and can't be logged by weight.
+- **Each log entry keeps its own copy** of the food's values, so correcting a food never changes past days.
+- **Unknown isn't zero.** A missing value is stored as null, and totals that include one are marked with a +.
+- **Sugar is part of carbs** and is never added to calories.
+- **Targets have start dates.** Saving new ones takes effect today, and a past day uses the targets that were in force then.
+- **A day is a calendar date** in the timezone from Settings, fixed when the food is logged.

@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Meal {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACKS
+}
+
+enum FoodSource {
+  MANUAL
+  USDA
+  OPEN_FOOD_FACTS
+  AI_ESTIMATE
+}
+
+/// What the stored nutrition numbers refer to.
+enum Basis {
+  PER_100G
+  PER_100ML
+  PER_SERVING // only when the weight is unknown, e.g. a restaurant burrito
+}
+
+enum Unit {
+  SERVING
+  G
+  OZ
+  ML
+  FL_OZ
+}
+
+/// Every nutrient that is null means "unknown", never zero.
+model Food {
+  id       String     @id @default(uuid()) @db.Uuid
+  name     String
+  brand    String?
+  source   FoodSource
+  /// USDA FDC id or Open Food Facts code
+  sourceId String?
+  /// Normalized to 14 digits, so UPC-A and EAN-13 forms match
+  barcode  String?    @unique @db.VarChar(14)
+
+  basis    Basis
+  calories Decimal? @db.Decimal(9, 3)
+  proteinG Decimal? @db.Decimal(9, 3)
+  carbsG   Decimal? @db.Decimal(9, 3)
+  fatG     Decimal? @db.Decimal(9, 3)
+  /// Part of carbsG. Never added to calories.
+  sugarG   Decimal? @db.Decimal(9, 3)
+
+  /// Grams or ml in one serving; null if unknown
+  servingSize  Decimal? @db.Decimal(9, 3)
+  /// e.g. "1 slice"
+  servingLabel String?
+
+  isFavorite  Boolean   @default(false)
+  /// Set when I correct a food, so imports never overwrite it
+  correctedAt DateTime? @db.Timestamptz
+  /// Deleting a food hides it; history keeps working
+  archivedAt  DateTime? @db.Timestamptz
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @db.Timestamptz
+
+  entries    LogEntry[]
+  savedItems SavedMealItem[]
+
+  @@unique([source, sourceId])
+  @@index([name])
+}
+
+/// One logged item. Holds its own copy of the nutrition values.
+model LogEntry {
+  /// Created on the phone, so a retried tap can't log twice
+  id   String   @id @db.Uuid
+  /// My local calendar day, fixed at logging time
+  day  DateTime @db.Date
+  meal Meal
+
+  /// null for quick add
+  foodId String?    @db.Uuid
+  food   Food?      @relation(fields: [foodId], references: [id], onDelete: Restrict)
+  name   String
+  brand  String?
+  source FoodSource
+
+  amount Decimal @default(1) @db.Decimal(9, 3)
+  unit   Unit    @default(SERVING)
+
+  // Totals for the portion eaten (what the day adds up)
+  calories Decimal? @db.Decimal(9, 3)
+  proteinG Decimal? @db.Decimal(9, 3)
+  carbsG   Decimal? @db.Decimal(9, 3)
+  fatG     Decimal? @db.Decimal(9, 3)
+  sugarG   Decimal? @db.Decimal(9, 3)
+
+  // Food's values when logged, so changing the portion of an old
+  // entry still uses the old numbers. All null for quick add.
+  basis        Basis?
+  baseCalories Decimal? @db.Decimal(9, 3)
+  baseProteinG Decimal? @db.Decimal(9, 3)
+  baseCarbsG   Decimal? @db.Decimal(9, 3)
+  baseFatG     Decimal? @db.Decimal(9, 3)
+  baseSugarG   Decimal? @db.Decimal(9, 3)
+  servingSize  Decimal? @db.Decimal(9, 3)
+  servingLabel String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+
+  @@index([day, meal])
+  @@index([foodId, createdAt])
+}
+
+model SavedMeal {
+  id        String          @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime        @default(now()) @db.Timestamptz
+  updatedAt DateTime        @updatedAt @db.Timestamptz
+  items     SavedMealItem[]
+}
+
+model SavedMealItem {
+  id       String    @id @default(uuid()) @db.Uuid
+  mealId   String    @db.Uuid
+  meal     SavedMeal @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  position Int
+
+  foodId String? @db.Uuid
+  food   Food?   @relation(fields: [foodId], references: [id], onDelete: Restrict)
+  name   String
+  amount Decimal @default(1) @db.Decimal(9, 3)
+  unit   Unit    @default(SERVING)
+
+  // Only used for quick-add items, which have no food
+  calories Decimal? @db.Decimal(9, 3)
+  proteinG Decimal? @db.Decimal(9, 3)
+  carbsG   Decimal? @db.Decimal(9, 3)
+  fatG     Decimal? @db.Decimal(9, 3)
+  sugarG   Decimal? @db.Decimal(9, 3)
+
+  @@unique([mealId, position])
+}
+
+/// Saving targets adds a new plan starting today. A past day uses the
+/// newest plan that had started by then, so it never changes.
+model TargetPlan {
+  id            String          @id @default(uuid()) @db.Uuid
+  effectiveFrom DateTime        @unique @db.Date
+  createdAt     DateTime        @default(now()) @db.Timestamptz
+  days          TargetPlanDay[]
+}
+
+model TargetPlanDay {
+  planId  String     @db.Uuid
+  plan    TargetPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  /// 0 = Sunday ... 6 = Saturday
+  weekday Int        @db.SmallInt
+
+  calories Int
+  proteinG Int?
+  carbsG   Int?
+  fatG     Int?
+  sugarG   Int?
+
+  @@id([planId, weekday])
+}
+
+/// One-day override; wins over the plan for that date
+model TargetOverride {
+  day      DateTime @id @db.Date
+  calories Int
+  proteinG Int?
+  carbsG   Int?
+  fatG     Int?
+  sugarG   Int?
+}
+
+/// Single row
+model Settings {
+  id       Int    @id @default(1)
+  timezone String @default("America/Los_Angeles")
+}
+
+/// Enforces the daily meal-scan limit. No photos are stored anywhere.
+model ScanUsage {
+  day   DateTime @id @db.Date
+  count Int      @default(0)
+}
+
+/// Rate limiting for the passcode screen
+model LoginThrottle {
+  /// Hashed IP address, plus one "global" row
+  key         String    @id
+  failures    Int       @default(0)
+  windowStart DateTime  @default(now()) @db.Timestamptz
+  lockedUntil DateTime? @db.Timestamptz
+}
