@@ -14,13 +14,40 @@ export function hashPasscode(passcode) {
 }
 
 /**
+ * Finds the hash in a pasted value, ignoring line breaks, quotes or a leading
+ * "PASSCODE_HASH=". Returns null if there isn't a complete one.
+ * @param {string} stored
+ */
+export function parsePasscodeHash(stored) {
+  const match = stored.replace(/\s+/g, "").match(/scrypt:(\d+):(\d+):(\d+):([\w-]{22}):([\w-]{43})/);
+  if (!match) return null;
+  const [, n, r, p, salt, hash] = match;
+  return {
+    n: Number(n),
+    r: Number(r),
+    p: Number(p),
+    salt: Buffer.from(salt, "base64url"),
+    hash: Buffer.from(hash, "base64url"),
+  };
+}
+
+/**
+ * What a bad value looks like, without any of its content, so it is safe to log.
+ * @param {string} stored
+ */
+export function describePasscodeHash(stored) {
+  const value = stored.trim();
+  return `${value.length} characters (expected 83), ${value.split(":").length} parts between colons (expected 6), ${
+    value.startsWith("scrypt:") ? "starts" : "doesn't start"
+  } with "scrypt:"`;
+}
+
+/**
  * @param {string} passcode
  * @param {string} stored
  */
 export function verifyPasscode(passcode, stored) {
-  const [scheme, n, r, p, salt, hash] = stored.trim().split(":");
-  if (scheme !== "scrypt" || !hash) throw new Error("PASSCODE_HASH is not valid. Run: npm run hash-passcode");
-  const expected = Buffer.from(hash, "base64url");
-  const actual = derive(passcode, Buffer.from(salt, "base64url"), Number(n), Number(r), Number(p));
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
+  const parsed = parsePasscodeHash(stored);
+  if (!parsed) throw new Error("PASSCODE_HASH is not valid. Run: npm run hash-passcode");
+  return timingSafeEqual(parsed.hash, derive(passcode, parsed.salt, parsed.n, parsed.r, parsed.p));
 }

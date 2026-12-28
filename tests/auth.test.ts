@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashPasscode, verifyPasscode } from "@/lib/passcode.mjs";
+import { describePasscodeHash, hashPasscode, parsePasscodeHash, verifyPasscode } from "@/lib/passcode.mjs";
 import { createToken, isValidToken, SESSION_SECONDS } from "@/lib/session-token";
 
 describe("passcode", () => {
@@ -13,6 +13,21 @@ describe("passcode", () => {
 
   it("refuses a malformed hash", () => {
     expect(() => verifyPasscode("x", "hunter2")).toThrow(/hash-passcode/);
+    const hash = hashPasscode("correct horse");
+    for (const bad of ["", hash.slice(0, -1), hash.replace("scrypt:", "")]) expect(parsePasscodeHash(bad)).toBeNull();
+  });
+
+  it("accepts a hash pasted with quotes, its name or line breaks", () => {
+    const hash = hashPasscode("correct horse");
+    for (const pasted of [`"${hash}"`, `PASSCODE_HASH=${hash}`, ` ${hash}\n`, `${hash.slice(0, 40)}\n${hash.slice(40)}`]) {
+      expect(verifyPasscode("correct horse", pasted)).toBe(true);
+      expect(verifyPasscode("wrong", pasted)).toBe(false);
+    }
+  });
+
+  it("describes a bad value without revealing it", () => {
+    expect(describePasscodeHash(hashPasscode("x"))).toMatch(/^83 characters .* 6 parts .* starts with/);
+    expect(describePasscodeHash("hunter2")).not.toContain("hunter2");
   });
 });
 

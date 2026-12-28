@@ -10,7 +10,7 @@ import { type Day, toDbDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { type Measure, type Nutrition, nutritionFor, type Portion, allowedUnits, toStored } from "@/lib/nutrition";
-import { verifyPasscode } from "@/lib/passcode.mjs";
+import { parsePasscodeHash, verifyPasscode } from "@/lib/passcode.mjs";
 import * as schemas from "@/lib/schemas";
 import { addressKey, clearAttempts, registerAttempt } from "@/lib/throttle";
 
@@ -171,6 +171,7 @@ export async function saveTimezone(input: unknown) {
 export async function signIn(_: string | null, form: FormData): Promise<string | null> {
   const passcode = form.get("passcode");
   if (typeof passcode !== "string" || !passcode || passcode.length > 200) return "Enter your passcode.";
+  if (!parsePasscodeHash(env.passcodeHash)) return "PASSCODE_HASH on the server isn't valid. The server log says why.";
   const list = await headers();
   // Railway sets X-Real-IP to the visitor's address.
   const address = list.get("x-real-ip") ?? list.get("x-forwarded-for")?.split(",").at(-1)?.trim() ?? "unknown";
