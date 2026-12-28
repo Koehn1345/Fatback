@@ -6,8 +6,22 @@ export async function register() {
   if (parsePasscodeHash(stored)) console.log("PASSCODE_HASH is valid.");
   else console.error(`PASSCODE_HASH is not valid: ${describePasscodeHash(stored)}. Run: npm run hash-passcode`);
 
-  // Not awaited: the app has to start even when USDA is down.
-  if (process.env.NODE_ENV === "production") void checkUsda();
+  // Not awaited: the app has to start even when these are down.
+  if (process.env.NODE_ENV === "production") {
+    void checkUsda();
+    void checkOpenFoodFacts();
+  }
+}
+
+async function checkOpenFoodFacts() {
+  const contact = process.env.OFF_CONTACT_EMAIL?.trim() ? "contact email set" : "OFF_CONTACT_EMAIL is not set";
+  try {
+    const { findOffBarcode } = await import("./lib/off");
+    const food = await findOffBarcode("00049000006346"); // a can of Coca-Cola
+    console.log(`Open Food Facts answers: ${food?.name ?? "test product not found"} (${contact}).`);
+  } catch (error) {
+    console.error(`Open Food Facts doesn't work: ${error instanceof Error ? error.message : "unknown error"} (${contact})`);
+  }
 }
 
 async function checkUsda() {

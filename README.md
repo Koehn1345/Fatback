@@ -26,7 +26,7 @@ npm run dev               # http://localhost:3000
 | `USDA_API_KEY` | Free [FoodData Central key](https://fdc.nal.usda.gov/api-key-signup) for food search. Without it, only your own foods are searchable. |
 | `OFF_CONTACT_EMAIL` | Your email, sent to Open Food Facts with each barcode lookup so they can reach you about problems. Lookups work without it, but they ask for one. |
 
-These are read on the server only. Never commit `.env`. When the server starts, its log says whether `PASSCODE_HASH` and `USDA_API_KEY` work.
+These are read on the server only. Never commit `.env`. When the server starts, its log says whether `PASSCODE_HASH`, `USDA_API_KEY` and Open Food Facts work.
 
 **Change your passcode:** run `npm run hash-passcode`, replace `PASSCODE_HASH`, and redeploy. Every device is signed out.
 
