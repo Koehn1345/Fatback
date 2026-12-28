@@ -38,7 +38,7 @@ These are read on the server only. Never commit `.env`. When the server starts, 
 3. In the service's settings, set the pre-deploy command to `npm run db:migrate` and the health check path to `/api/health`.
 4. Generate a public domain. Phone cameras and installing the app both need its HTTPS address.
 
-After that, each push to `main` deploys on its own.
+Pushes to `main` should deploy on their own once Railway's GitHub app can see the repository. If one doesn't, use Deploy Latest Commit on the service.
 
 **Install it on your phone:** open the site, then use Share > Add to Home Screen in iPhone Safari, or menu > Add to Home screen in Android Chrome.
 
