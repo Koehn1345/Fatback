@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cleanQuery, parseUsdaFood, parseUsdaSearch, plainestFirst, tidyName } from "@/lib/usda-parse";
+import { tidyName } from "@/lib/online-food";
+import { cleanQuery, findByBarcode, parseUsdaFood, parseUsdaSearch, plainestFirst } from "@/lib/usda-parse";
 
 const hit = (nutrientNumber: string, value: number, unitName = "G") => ({ nutrientNumber, value, unitName });
 const detail = (number: string, amount: number, unitName = "g") => ({ nutrient: { number, unitName }, amount });
@@ -21,7 +22,8 @@ const yogurt = {
 describe("branded foods", () => {
   it("reads a search result", () => {
     expect(parseUsdaFood(yogurt)).toEqual({
-      fdcId: "2756285",
+      source: "USDA",
+      sourceId: "2756285",
       name: "Chobani Yogurt, Greek, Blended, Coffee",
       brand: "Chobani",
       barcode: "00818290019592",
@@ -99,13 +101,19 @@ describe("basic foods", () => {
 
 it("drops repeats of a product and anything unreadable from a search", () => {
   const foods = [yogurt, { ...yogurt, fdcId: 999 }, { fdcId: 5 }, null, "x"];
-  expect(parseUsdaSearch({ foods }).map((f) => f.fdcId)).toEqual(["2756285"]);
+  expect(parseUsdaSearch({ foods }).map((f) => f.sourceId)).toEqual(["2756285"]);
   expect(parseUsdaSearch(null)).toEqual([]);
+});
+
+it("finds a product by barcode, newest listing first, ignoring near misses", () => {
+  const foods = [{ ...yogurt, fdcId: 7, gtinUpc: "818290019592" }, yogurt, { ...yogurt, fdcId: 9999999, gtinUpc: "00818290019790" }];
+  expect(findByBarcode({ foods }, "00818290019592")?.sourceId).toBe("2756285");
+  expect(findByBarcode({ foods }, "00049000006346")).toBeNull();
 });
 
 it("lists foods with unknown calories last", () => {
   const unknown = { ...yogurt, fdcId: 1, gtinUpc: "", foodNutrients: [] };
-  expect(parseUsdaSearch({ foods: [unknown, yogurt] }).map((f) => f.fdcId)).toEqual(["2756285", "1"]);
+  expect(parseUsdaSearch({ foods: [unknown, yogurt] }).map((f) => f.sourceId)).toEqual(["2756285", "1"]);
 });
 
 it("puts the plainest basic foods first", () => {

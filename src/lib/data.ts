@@ -18,6 +18,7 @@ export type Food = Nutrition & {
   basis: Basis;
   servingSize: number | null;
   servingLabel: string | null;
+  barcode: string | null;
   isFavorite: boolean;
   /** Set for foods that came from USDA. */
   usdaId: string | null;
@@ -32,6 +33,7 @@ export const toFood = (f: DbFood): Food => ({
   basis: f.basis,
   servingSize: num(f.servingSize),
   servingLabel: f.servingLabel,
+  barcode: f.barcode,
   isFavorite: f.isFavorite,
   usdaId: f.source === "USDA" ? f.sourceId : null,
   ...toNutrition(f),

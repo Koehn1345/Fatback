@@ -7,8 +7,9 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "prisma generate && next build",
+    "scanner": "node scripts/copy-scanner.mjs",
+    "dev": "npm run scanner && next dev",
+    "build": "prisma generate && npm run scanner && next build",
     "start": "next start",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run",
@@ -18,6 +19,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "barcode-detector": "^3.2.6",
     "next": "^16.5.3",
     "prisma": "^7.10.1",
     "react": "^19.3.1",

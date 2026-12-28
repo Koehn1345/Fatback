@@ -1,17 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { copyEntries, deleteEntries, logFood, logSavedMeal, logUsda, quickAdd } from "@/app/actions";
+import { copyEntries, deleteEntries, logFood, logSavedMeal, logOnline, quickAdd } from "@/app/actions";
 import type { Food, MyFood, Recent, SavedMeal } from "@/lib/data";
+import { displayBarcode } from "@/lib/barcode";
 import type { Day, Meal } from "@/lib/dates";
 import { kcal, MEAL_LABEL, portionLabel } from "@/lib/format";
 import { basePortion, type Measure, nutritionFor, type Nutrition, type Portion, sumNutrition } from "@/lib/nutrition";
-import type { UsdaFood } from "@/lib/usda-parse";
+import type { OnlineFood } from "@/lib/online-food";
+import type { UsdaResults } from "@/lib/usda";
 import { copiesOf } from "./copies";
+import { BarcodeScanner } from "./barcode-scanner";
 import { FavoriteButton } from "./favorite-button";
 import { Choice, FormError, MealChoice, NutritionFields, nutritionText, readNutrition, TextField, useError } from "./fields";
 import { FoodForm } from "./food-form";
-import { type Loaded, searchFoods, useUsdaFood, useUsdaSearch } from "./food-search";
+import { type Loaded, searchFoods, useBarcode, useUsdaFood, useUsdaSearch } from "./food-search";
 import { PortionPicker, portionText, readPortion } from "./portion-picker";
 import { SavedMealEditor } from "./saved-meal-editor";
 import { IconButton, Sheet } from "./sheet";
@@ -22,7 +25,9 @@ type Step =
   | { name: "pick" }
   | { name: "new" }
   | { name: "portion"; food: Food; portion: Portion }
-  | { name: "usda"; food: UsdaFood }
+  | { name: "usda"; food: OnlineFood }
+  | { name: "scan" }
+  | { name: "barcode"; code: string }
   | { name: "meal"; id: string };
 
 type Props = { day: Day | null; initialMeal: Meal; foods: MyFood[]; recents: Recent[]; meals: SavedMeal[]; onClose: () => void };
@@ -51,9 +56,9 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
     run(() => logFood({ id, day, meal, foodId: food.id, ...portion }), () => added([id], food.name), setError);
   }
 
-  function logFromUsda(food: UsdaFood, serving: number | null, portion: Portion) {
+  function logFound(food: OnlineFood, serving: number | null, portion: Portion) {
     const id = crypto.randomUUID();
-    run(() => logUsda({ id, day, meal, fdcId: food.fdcId, serving, ...portion }), () => added([id], food.name), setError);
+    run(() => logOnline({ id, day, meal, source: food.source, sourceId: food.sourceId, serving, ...portion }), () => added([id], food.name), setError);
   }
 
   function logAgain({ from, name }: Recent) {
@@ -93,10 +98,43 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
       <Sheet title={step.food.name} onClose={onClose} onBack={back}>
         <div className="flex flex-col gap-4">
           {mealChoice}
-          <UsdaPortion fdcId={step.food.fdcId} {...{ pending, logLabel }} onLog={logFromUsda} />
+          <UsdaPortion fdcId={step.food.sourceId} {...{ pending, logLabel }} onLog={logFound} />
           <FormError>{error}</FormError>
         </div>
       </Sheet>
+    );
+  }
+  if (step.name === "scan") {
+    return (
+      <Sheet title="Scan barcode" onClose={onClose} onBack={back}>
+        <BarcodeScanner onCode={(code) => setStep({ name: "barcode", code })} />
+      </Sheet>
+    );
+  }
+  if (step.name === "barcode") {
+    return (
+      <ScannedFood
+        code={step.code}
+        foods={foods}
+        onClose={onClose}
+        onBack={() => {
+          setError(null);
+          setStep({ name: "scan" });
+        }}
+        onSaved={(food) => setStep({ name: "portion", food, portion: basePortion(food) })}
+      >
+        {(food) => (
+          <div className="flex flex-col gap-4">
+            {mealChoice}
+            {"id" in food ? (
+              <LogPortion values={food} measure={food} servingLabel={food.servingLabel} initial={food.portion} {...{ pending, logLabel }} onLog={(portion) => log(food, portion)} />
+            ) : (
+              <OnlinePortion food={food} {...{ pending, logLabel }} onLog={logFound} />
+            )}
+            <FormError>{error}</FormError>
+          </div>
+        )}
+      </ScannedFood>
     );
   }
   const openMeal = step.name === "meal" && meals.find((m) => m.id === step.id);
@@ -136,7 +174,15 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
       {/* A steady height keeps the search box still while results come and go. */}
       <div className={`flex flex-col gap-3 ${searching ? "min-h-[calc(100dvh-var(--keyboard)-8rem)]" : ""}`}>
         {mealChoice}
-        <input type="search" aria-label="Search foods" placeholder="Search foods" value={search} onChange={(e) => setSearch(e.target.value)} className="field" autoComplete="off" enterKeyHint="search" />
+        <div className="flex gap-2">
+          <input type="search" aria-label="Search foods" placeholder="Search foods" value={search} onChange={(e) => setSearch(e.target.value)} className="field min-w-0 flex-1" autoComplete="off" enterKeyHint="search" />
+          <button onClick={() => setStep({ name: "scan" })} className="btn-quiet gap-2 px-3">
+            <svg viewBox="0 0 24 24" className="size-6 fill-none stroke-accent stroke-2" strokeLinecap="round" aria-hidden>
+              <path d="M3 8V5h3M18 5h3v3M21 16v3h-3M6 19H3v-3M7 9v6M10.5 9v6M14 9v6M17 9v6" />
+            </svg>
+            Scan
+          </button>
+        </div>
         <FormError>{error}</FormError>
         {searching ? (
           <SearchResults search={search} foods={foods} usda={usda} foodRow={foodRow} onOpen={(food) => setStep({ name: "usda", food })} />
@@ -231,12 +277,12 @@ const PlusIcon = () => (
   </svg>
 );
 
-function SearchResults({ search, foods, usda, foodRow, onOpen }: { search: string; foods: MyFood[]; usda: Loaded<{ basic: UsdaFood[]; branded: UsdaFood[] }>; foodRow: (f: MyFood) => React.ReactNode; onOpen: (f: UsdaFood) => void }) {
+function SearchResults({ search, foods, usda, foodRow, onOpen }: { search: string; foods: MyFood[]; usda: Loaded<UsdaResults>; foodRow: (f: MyFood) => React.ReactNode; onOpen: (f: OnlineFood) => void }) {
   const results = usda.state === "done" ? usda.data : { basic: [], branded: [] };
   const byUsdaId = new Map(foods.flatMap((f) => (f.usdaId ? [[f.usdaId, f] as const] : [])));
-  const isSaved = (f: UsdaFood) => byUsdaId.has(f.fdcId);
+  const isSaved = (f: OnlineFood) => byUsdaId.has(f.sourceId);
   // A USDA food I already saved is listed as mine, with my corrections and portion.
-  const savedHits = [...results.basic, ...results.branded].flatMap((f) => byUsdaId.get(f.fdcId) ?? []);
+  const savedHits = [...results.basic, ...results.branded].flatMap((f) => byUsdaId.get(f.sourceId) ?? []);
   const mine = [...new Set([...searchFoods(foods, search), ...savedHits])].sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
   const sections = [
     { title: "Basic foods", foods: results.basic.filter((f) => !isSaved(f)) },
@@ -261,7 +307,7 @@ function SearchResults({ search, foods, usda, foodRow, onOpen }: { search: strin
               const measure = { basis: food.basis, servingSize: serving?.size ?? null };
               const portion = basePortion(measure);
               return (
-                <li key={food.fdcId}>
+                <li key={food.sourceId}>
                   <button onClick={() => onOpen(food)} className="flex min-h-15 w-full items-center gap-2 py-2 text-left">
                     <RowText name={food.name} details={[kcal(nutritionFor(food, measure, portion).calories), serving ? servingText(serving, food) : portionLabel(portion, null), food.brand]} />
                     <svg viewBox="0 0 24 24" className="size-5 shrink-0 fill-none stroke-muted stroke-2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -276,7 +322,7 @@ function SearchResults({ search, foods, usda, foodRow, onOpen }: { search: strin
       ))}
       <p role="status" className="text-sm text-muted">
         {usda.state === "loading" && "Searching USDA…"}
-        {usda.state === "error" && usda.error}
+        {usda.state === "error" && `${usda.error} Your own foods still work.`}
         {usda.state === "idle" && mine.length === 0 && "Keep typing to search USDA."}
         {usda.state === "done" && (sections.length ? "Basic foods and brands come from USDA FoodData Central." : `Nothing ${mine.length ? "else " : ""}found in USDA.`)}
       </p>
@@ -284,20 +330,26 @@ function SearchResults({ search, foods, usda, foodRow, onOpen }: { search: strin
   );
 }
 
-const servingText = ({ label, size }: { label: string | null; size: number }, { basis }: { basis: UsdaFood["basis"] }) =>
+const servingText = ({ label, size }: { label: string | null; size: number }, { basis }: { basis: OnlineFood["basis"] }) =>
   [label, portionLabel({ amount: size, unit: basis === "PER_100ML" ? "ML" : "G" }, null)].filter(Boolean).join(", ");
 
-function UsdaPortion({ fdcId, pending, logLabel, onLog }: { fdcId: string; pending: boolean; logLabel: string; onLog: (food: UsdaFood, serving: number | null, portion: Portion) => void }) {
+type OnlinePortionProps = { pending: boolean; logLabel: string; onLog: (food: OnlineFood, serving: number | null, portion: Portion) => void };
+
+/** Search results leave out serving sizes, so the full food is loaded first. */
+function UsdaPortion({ fdcId, ...props }: { fdcId: string } & OnlinePortionProps) {
   const loaded = useUsdaFood(fdcId);
-  const [chosen, setChosen] = useState(0);
   if (loaded.state === "error") return <FormError>{loaded.error}</FormError>;
   if (loaded.state !== "done") return <p className="py-6 text-muted">Loading from USDA…</p>;
-  const food = loaded.data;
+  return <OnlinePortion food={loaded.data} {...props} />;
+}
+
+function OnlinePortion({ food, pending, logLabel, onLog }: { food: OnlineFood } & OnlinePortionProps) {
+  const [chosen, setChosen] = useState(0);
   const serving = food.servings[chosen];
   const measure = { basis: food.basis, servingSize: serving?.size ?? null };
   return (
     <>
-      {food.brand && <p className="-my-2 text-sm text-muted">{food.brand}</p>}
+      <p className="-my-2 text-sm text-muted">{[food.brand, food.source === "USDA" ? "From USDA" : "From Open Food Facts"].filter(Boolean).join(" · ")}</p>
       {food.servings.length > 1 && (
         <label className="block text-sm font-medium">
           Serving size
@@ -312,6 +364,57 @@ function UsdaPortion({ fdcId, pending, logLabel, onLog }: { fdcId: string; pendi
       )}
       <LogPortion key={chosen} values={food} measure={measure} servingLabel={serving?.label ?? null} initial={basePortion(measure)} {...{ pending, logLabel }} onLog={(portion) => onLog(food, serving ? chosen : null, portion)} />
     </>
+  );
+}
+
+/** Looks a barcode up, then shows the food's portion or, if nobody has it, a form to add it. */
+function ScannedFood({ code, foods, onClose, onBack, onSaved, children }: { code: string; foods: MyFood[]; onClose: () => void; onBack: () => void; onSaved: (food: Food) => void; children: (food: MyFood | OnlineFood) => React.ReactNode }) {
+  const loaded = useBarcode(code);
+  if (loaded.state === "error") {
+    return (
+      <Sheet title="Scan barcode" onClose={onClose} onBack={onBack}>
+        <FormError>{loaded.error}</FormError>
+        <button className="btn-quiet mt-4 w-full" onClick={onBack}>
+          Try again
+        </button>
+      </Sheet>
+    );
+  }
+  if (loaded.state !== "done") {
+    return (
+      <Sheet title="Scan barcode" onClose={onClose} onBack={onBack}>
+        <p role="status" className="py-6 text-muted">
+          Looking up {displayBarcode(code)}…
+        </p>
+      </Sheet>
+    );
+  }
+  const result = loaded.data;
+  if (result.kind === "missing") {
+    const { barcode, partial, problem } = result;
+    const draft = partial ? { ...partial, servingSize: partial.servings[0]?.size ?? null, servingLabel: partial.servings[0]?.label ?? null } : undefined;
+    return (
+      <Sheet title="New food" onClose={onClose} onBack={onBack}>
+        <p className="mb-3 text-muted">
+          {problem ? `${problem} You can add the food from its label instead.` : partial ? "This product is listed without calories. Fill in the rest from its label." : "No database has this barcode. Add it from the label once, and the next scan finds it."}
+        </p>
+        <FoodForm draft={draft} initialBarcode={barcode} onSaved={onSaved} />
+      </Sheet>
+    );
+  }
+  const food = result.kind === "found" ? result.food : foods.find((f) => f.id === result.foodId);
+  if (!food) {
+    // Saved on another device since this page loaded.
+    return (
+      <Sheet title="Scan barcode" onClose={onClose} onBack={onBack}>
+        <p className="py-6 text-muted">This food was just added on another device. Reload the page to see it.</p>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet title={food.name} onClose={onClose} onBack={onBack} action={"id" in food && <FavoriteButton food={food} />}>
+      {children(food)}
+    </Sheet>
   );
 }
 

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { MyFood } from "@/lib/data";
+import type { BarcodeResult } from "@/lib/barcode-lookup";
+import type { OnlineFood } from "@/lib/online-food";
 import type { UsdaResults } from "@/lib/usda";
-import type { UsdaFood } from "@/lib/usda-parse";
 
 /** Every word has to appear in the name or brand, in any order. */
 export function searchFoods(foods: MyFood[], search: string) {
@@ -19,7 +20,7 @@ async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
     response = await fetch(url, { signal });
     body = await response.json();
   } catch {
-    throw new Error("Couldn't reach USDA search. Check your connection. Your own foods still work.");
+    throw new Error("Couldn't connect. Check your internet connection.");
   }
   if (!response.ok) throw new Error(body.error ?? "Something went wrong.");
   return body;
@@ -53,4 +54,5 @@ export function useUsdaSearch(search: string) {
   return useJson<UsdaResults>(query.length < 3 ? null : `/api/usda/search?q=${encodeURIComponent(query)}`, 450);
 }
 
-export const useUsdaFood = (fdcId: string) => useJson<UsdaFood>(`/api/usda/food/${fdcId}`);
+export const useUsdaFood = (fdcId: string) => useJson<OnlineFood>(`/api/usda/food/${fdcId}`);
+export const useBarcode = (code: string) => useJson<BarcodeResult>(`/api/barcode/${encodeURIComponent(code)}`);

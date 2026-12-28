@@ -10,12 +10,15 @@ import { type Food, getToday, toEntry, toFood, toNutrition } from "@/lib/data";
 import { type Day, toDbDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { LookupError } from "@/lib/lookup";
 import { type Measure, type Nutrition, nutritionFor, type Portion, allowedUnits, toStored } from "@/lib/nutrition";
+import { findOffBarcode } from "@/lib/off";
+import type { OnlineSource } from "@/lib/online-food";
 import { parsePasscodeHash, verifyPasscode } from "@/lib/passcode.mjs";
 import { QUICK_ADD_NAME } from "@/lib/recents";
 import * as schemas from "@/lib/schemas";
 import { addressKey, clearAttempts, registerAttempt } from "@/lib/throttle";
-import { getUsdaFood, UsdaError } from "@/lib/usda";
+import { getUsdaFood } from "@/lib/usda";
 
 export type Result<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -31,7 +34,7 @@ async function change<I, T>(schema: ZodType<I>, input: unknown, run: (input: I) 
     refresh();
     return { ok: true, data };
   } catch (error) {
-    if (error instanceof UserError || error instanceof UsdaError) return { ok: false, error: error.message };
+    if (error instanceof UserError || error instanceof LookupError) return { ok: false, error: error.message };
     throw error;
   }
 }
@@ -79,32 +82,44 @@ export async function logFood(input: unknown) {
   });
 }
 
-/** Logs a USDA food, saving it to my foods the first time. */
-export async function logUsda(input: unknown) {
-  return change(schemas.logUsdaInput, input, async ({ id, day, meal, fdcId, serving, ...portion }) => {
-    const food = await importUsda(fdcId, serving);
+/** Logs a food found online, saving it to my foods the first time. */
+export async function logOnline(input: unknown) {
+  return change(schemas.logOnlineInput, input, async ({ id, day, meal, source, sourceId, serving, ...portion }) => {
+    const food = await importFood(source, sourceId, serving);
     await insertEntries([{ id, day: await dayOrToday(day), meal, ...entryFrom(food, portion) }]);
   });
 }
 
-async function importUsda(fdcId: string, serving: number | null): Promise<DbFood> {
-  const where = { source_sourceId: { source: "USDA" as const, sourceId: fdcId } };
+async function getOnlineFood(source: OnlineSource, sourceId: string) {
+  const food = source === "USDA" ? await getUsdaFood(sourceId) : await findOffBarcode(sourceId);
+  if (!food) throw new UserError("That product is no longer listed. Go back and add it by hand.");
+  return food;
+}
+
+async function importFood(source: OnlineSource, sourceId: string, serving: number | null): Promise<DbFood> {
+  const where = { source_sourceId: { source, sourceId } };
   const existing = await db.food.findUnique({ where });
   if (existing && !existing.archivedAt) return existing; // keeps my corrections
-  const { fdcId: sourceId, servings, barcode, ...food } = await getUsdaFood(fdcId);
+  const { servings, barcode, ...food } = await getOnlineFood(source, sourceId);
   const chosen = serving === null ? undefined : servings[serving];
   if (serving !== null && !chosen) throw new UserError("That serving size is no longer listed. Go back and pick the food again.");
-  // Another saved food may already own this barcode.
-  const owner = barcode && (await db.food.findUnique({ where: { barcode } }));
+  const owner = await barcodeOwner(barcode, existing?.id);
   const data = {
     ...food,
     servingSize: chosen?.size ?? null,
     servingLabel: chosen?.label ?? null,
-    barcode: owner && owner.id !== existing?.id ? null : barcode,
+    barcode: owner ? null : barcode,
     archivedAt: null,
     correctedAt: null,
   };
-  return db.food.upsert({ where, create: { ...data, source: "USDA", sourceId }, update: data });
+  return db.food.upsert({ where, create: data, update: data });
+}
+
+/** The saved food, other than `id`, that already uses a barcode. A deleted food gives its barcode up. */
+async function barcodeOwner(barcode: string | null, id?: string) {
+  if (!barcode) return null;
+  await db.food.updateMany({ where: { barcode, archivedAt: { not: null }, id: { not: id } }, data: { barcode: null } });
+  return db.food.findFirst({ where: { barcode, id: { not: id } } });
 }
 
 /** A new entry like an old one, using the food's current values. */
@@ -234,21 +249,23 @@ export async function restoreEntry(input: unknown) {
   });
 }
 
-function foodData({ per, servingUnit, servingSize, name, brand, servingLabel, ...values }: ReturnType<typeof schemas.foodInput.parse>) {
+async function foodData({ per, servingUnit, servingSize, name, brand, barcode, servingLabel, ...values }: ReturnType<typeof schemas.foodInput.parse>, id?: string) {
+  const owner = await barcodeOwner(barcode, id);
+  if (owner) throw new UserError(`${owner.name} already has this barcode.`);
   const stored = toStored(values, per, { size: servingSize, unit: servingUnit });
-  return { name, brand, servingLabel, basis: stored.basis, servingSize: stored.servingSize, ...stored.values };
+  return { name, brand, barcode, servingLabel, basis: stored.basis, servingSize: stored.servingSize, ...stored.values };
 }
 
 export async function createFood(input: unknown): Promise<Result<Food>> {
   return change(schemas.foodInput, input, async (food) =>
-    toFood(await db.food.create({ data: { ...foodData(food), source: "MANUAL" } })),
+    toFood(await db.food.create({ data: { ...(await foodData(food)), source: "MANUAL" } })),
   );
 }
 
 export async function updateFood(id: string, input: unknown): Promise<Result<Food>> {
   return change(schemas.foodInput, input, async (food) => {
     const where = { id: schemas.entryInput.shape.id.parse(id) };
-    return toFood(await db.food.update({ where, data: { ...foodData(food), correctedAt: new Date() } }));
+    return toFood(await db.food.update({ where, data: { ...(await foodData(food, where.id)), correctedAt: new Date() } }));
   });
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeBarcode } from "./barcode";
 import { isDay, isTimezone, MEALS } from "./dates";
 
 const MAX = 99_999;
@@ -22,14 +23,22 @@ const amount = z.number({ error: "Enter an amount." }).min(0.001, "The amount mu
 const name = z.string().trim().min(1, "Enter a name.").max(200);
 const shortText = z.string().trim().max(100).transform((s) => s || null);
 
+/** Blank is no barcode. Anything else has to be a real one. */
+const barcode = z
+  .string()
+  .trim()
+  .max(40)
+  .transform((typed) => (typed ? normalizeBarcode(typed) : ""))
+  .refine((code) => code !== null, "That barcode isn't valid. Check the number, or leave it blank.")
+  .transform((code) => code || null);
+
 /** A null day means today, decided by the server at the moment of saving. */
 const when = { id, day: day.nullable(), meal };
 
 const portion = { amount, unit };
 export const logFoodInput = z.object({ ...when, foodId: id, ...portion });
-export const fdcId = z.string().regex(/^\d{1,12}$/);
-/** `serving` is the position of the chosen serving size in USDA's list. */
-export const logUsdaInput = z.object({ ...when, fdcId, serving: z.number().int().min(0).max(200).nullable(), ...portion });
+/** `serving` is the position of the chosen serving size in the food's list. */
+export const logOnlineInput = z.object({ ...when, source: z.enum(["USDA", "OPEN_FOOD_FACTS"]), sourceId: z.string().regex(/^\d{1,14}$/), serving: z.number().int().min(0).max(200).nullable(), ...portion });
 /** Each new entry's id comes from the phone. A null meal keeps each entry's own meal. */
 const copies = z.array(z.object({ id, from: id })).min(1).max(200);
 export const copyInput = z.object({ day: day.nullable(), meal: meal.nullable(), copies });
@@ -51,6 +60,7 @@ export const foodInput = z
   .object({
     name,
     brand: shortText,
+    barcode,
     per: z.enum(["SERVING", "100G", "100ML"]),
     servingLabel: shortText,
     servingSize: z.number().min(0.001, "The serving size must be more than zero.").max(MAX).nullable(),

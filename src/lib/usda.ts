@@ -1,51 +1,26 @@
 import "server-only";
-import { cleanQuery, parseUsdaFood, parseUsdaSearch, plainestFirst, type UsdaFood } from "./usda-parse";
+import { fetchJson, LookupError } from "./lookup";
+import type { OnlineFood } from "./online-food";
+import { cleanQuery, findByBarcode, parseUsdaFood, parseUsdaSearch, plainestFirst } from "./usda-parse";
 
 const API = "https://api.nal.usda.gov/fdc/v1";
-const TIMEOUT_MS = 8000;
-const CACHE_MS = 60 * 60 * 1000;
-const CACHE_SIZE = 300;
-
-/** Carries a message that is fine to show. */
-export class UsdaError extends Error {}
-
-const cache = new Map<string, { at: number; body: unknown }>();
 
 async function request(path: string, search?: object): Promise<unknown> {
   const key = process.env.USDA_API_KEY?.trim();
-  if (!key) throw new UsdaError("USDA search isn't set up yet. Add USDA_API_KEY on the server.");
-  const cacheKey = path + JSON.stringify(search ?? null);
-  const hit = cache.get(cacheKey);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.body;
-
-  let response: Response;
-  let body: unknown;
-  try {
-    response = await fetch(API + path, {
-      method: search ? "POST" : "GET",
-      headers: { "X-Api-Key": key, ...(search && { "Content-Type": "application/json" }) },
-      body: search && JSON.stringify(search),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
-    });
-    body = response.ok ? await response.json() : null;
-  } catch (error) {
-    console.error("USDA request failed:", error instanceof Error ? error.name : "unknown error");
-    throw new UsdaError("USDA isn't responding right now. Your own foods still work.");
-  }
-  if (!response.ok) {
-    console.error(`USDA answered ${response.status}`);
-    if (response.status === 429) throw new UsdaError("USDA's hourly search limit is used up. Your own foods still work.");
-    if (response.status === 401 || response.status === 403) throw new UsdaError("USDA rejected the API key. Check USDA_API_KEY on the server.");
-    if (response.status === 404) throw new UsdaError("USDA no longer lists that food.");
-    throw new UsdaError("USDA isn't working right now. Your own foods still work.");
-  }
-  if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!);
-  cache.set(cacheKey, { at: Date.now(), body });
-  return body;
+  if (!key) throw new LookupError("USDA search isn't set up yet. Add USDA_API_KEY on the server.");
+  const { status, body } = await fetchJson("USDA", API + path, {
+    method: search ? "POST" : "GET",
+    headers: { "X-Api-Key": key, ...(search && { "Content-Type": "application/json" }) },
+    body: search && JSON.stringify(search),
+  });
+  if (status === 200) return body;
+  if (status === 429) throw new LookupError("USDA's hourly search limit is used up.");
+  if (status === 401 || status === 403) throw new LookupError("USDA rejected the API key. Check USDA_API_KEY on the server.");
+  if (status === 404) throw new LookupError("USDA no longer lists that food.");
+  throw new LookupError("USDA isn't working right now.");
 }
 
-export type UsdaResults = { basic: UsdaFood[]; branded: UsdaFood[] };
+export type UsdaResults = { basic: OnlineFood[]; branded: OnlineFood[] };
 
 /** Basic foods (banana) and branded ones are asked for separately, or brands would crowd everything else out. */
 export async function searchUsda(query: string): Promise<UsdaResults> {
@@ -58,8 +33,14 @@ export async function searchUsda(query: string): Promise<UsdaResults> {
 }
 
 /** Everything USDA has on one food, including its serving sizes. */
-export async function getUsdaFood(fdcId: string): Promise<UsdaFood> {
+export async function getUsdaFood(fdcId: string): Promise<OnlineFood> {
   const food = parseUsdaFood(await request(`/food/${fdcId}`));
-  if (!food) throw new UsdaError("USDA's details for that food can't be read.");
+  if (!food) throw new LookupError("USDA's details for that food can't be read.");
   return food;
+}
+
+/** `barcode` is in its 14-digit form. USDA lists codes with varying leading zeros, so each form is tried. */
+export async function findUsdaBarcode(barcode: string): Promise<OnlineFood | null> {
+  const query = [barcode, barcode.slice(1), barcode.slice(2)].join(" ");
+  return findByBarcode(await request("/foods/search", { query, dataType: ["Branded"], pageSize: 25 }), barcode);
 }

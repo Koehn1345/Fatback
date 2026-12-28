@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Calorie and macro tracker",
     start_url: "/",
     display: "standalone",
-    background_color: "#eef2ef",
-    theme_color: "#14663f",
+    background_color: "#ecf1f2",
+    theme_color: "#346b75",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },

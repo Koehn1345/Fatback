@@ -1,24 +1,6 @@
 import { normalizeBarcode } from "./barcode";
 import { type Basis, mapNutrients, type Nutrient, type Nutrition, round } from "./nutrition";
-
-/** One way to measure a serving. */
-export type Serving = { label: string | null; size: number };
-
-/** A food from USDA that isn't saved yet. */
-export type UsdaFood = Nutrition & {
-  fdcId: string;
-  name: string;
-  brand: string | null;
-  barcode: string | null;
-  basis: Basis;
-  servings: Serving[];
-};
-
-type Raw = Record<string, unknown>;
-const isObject = (v: unknown): v is Raw => typeof v === "object" && v !== null;
-const list = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter(isObject) : []);
-const text = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
-const amount = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 100_000 ? v : null);
+import { amount, isObject, list, type OnlineFood, type Raw, type Serving, text, tidyName } from "./online-food";
 
 /** USDA nutrient numbers, best first. Newer lab data uses 958 and 957 for calories and 269.3 for sugar. */
 const NUMBERS: Record<Nutrient, string[]> = {
@@ -42,12 +24,6 @@ function nutrients(rows: Raw[]): Nutrition {
     const number = NUMBERS[n].find((key) => found.has(key));
     return number ? round(found.get(number)!) : null;
   });
-}
-
-/** Brands often shout. "GREEK YOGURT" becomes "Greek Yogurt". */
-export function tidyName(name: string) {
-  if (/[a-z]/.test(name)) return name;
-  return name.toLowerCase().replace(/(^|[\s(/&-])([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
 }
 
 function brandedServing(food: Raw): { basis: Basis; servings: Serving[] } {
@@ -83,13 +59,14 @@ function measuredServings(rows: Raw[]): Serving[] {
 }
 
 /** Reads a food from either a search result or a details response. Null if it has no usable id or name. */
-export function parseUsdaFood(food: unknown): UsdaFood | null {
+export function parseUsdaFood(food: unknown): OnlineFood | null {
   if (!isObject(food)) return null;
   const name = tidyName(text(food.description)).slice(0, 200);
   if (!Number.isInteger(food.fdcId) || !name) return null;
   const branded = food.dataType === "Branded";
   return {
-    fdcId: String(food.fdcId),
+    source: "USDA",
+    sourceId: String(food.fdcId),
     name,
     brand: branded ? tidyName(text(food.brandName) || text(food.brandOwner)).slice(0, 100) || null : null,
     barcode: branded ? normalizeBarcode(text(food.gtinUpc)) : null,
@@ -101,7 +78,7 @@ export function parseUsdaFood(food: unknown): UsdaFood | null {
 }
 
 /** Parses a page of search results, dropping repeats and listing foods with unknown calories last. */
-export function parseUsdaSearch(body: unknown): UsdaFood[] {
+export function parseUsdaSearch(body: unknown): OnlineFood[] {
   const seen = new Set<string>();
   const foods = list(isObject(body) ? body.foods : null).flatMap((raw) => {
     const food = parseUsdaFood(raw);
@@ -115,8 +92,16 @@ export function parseUsdaSearch(body: unknown): UsdaFood[] {
 }
 
 /** USDA ranks "banana powder" above "Bananas, raw". The plainest foods have the shortest names, so those go first. */
-export const plainestFirst = (foods: UsdaFood[]) =>
+export const plainestFirst = (foods: OnlineFood[]) =>
   foods.toSorted((a, b) => Number(a.calories === null) - Number(b.calories === null) || a.name.length - b.name.length);
 
 /** USDA reads some punctuation as search operators, so only words are sent. */
 export const cleanQuery = (query: string) => query.replace(/[^\p{L}\p{N}%.' ]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+
+/** The newest listing of a product, from a search for its barcode. USDA keeps old versions, and search also returns near misses. */
+export function findByBarcode(body: unknown, barcode: string): OnlineFood | null {
+  const matches = list(isObject(body) ? body.foods : null)
+    .map(parseUsdaFood)
+    .filter((food) => food?.barcode === barcode);
+  return matches.sort((a, b) => Number(b!.sourceId) - Number(a!.sourceId))[0] ?? null;
+}

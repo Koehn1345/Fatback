@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
+import { lookupRoute } from "@/lib/lookup-route";
 import { searchUsda } from "@/lib/usda";
-import { usdaRoute } from "@/lib/usda-route";
 
-export const GET = (request: NextRequest) => usdaRoute(() => searchUsda(request.nextUrl.searchParams.get("q") ?? ""));
+export const GET = (request: NextRequest) => lookupRoute(() => searchUsda(request.nextUrl.searchParams.get("q") ?? ""));
