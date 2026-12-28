@@ -1,9 +1,7 @@
+import type { CountUnit } from "./count-units";
 import type { Basis, Nutrition } from "./nutrition";
 
 export type OnlineSource = "USDA" | "OPEN_FOOD_FACTS";
-
-/** One way to measure a serving, in grams or ml. */
-export type Serving = { label: string | null; size: number };
 
 /** A food found in an online database that isn't saved yet. */
 export type OnlineFood = Nutrition & {
@@ -13,7 +11,7 @@ export type OnlineFood = Nutrition & {
   brand: string | null;
   barcode: string | null;
   basis: Basis;
-  servings: Serving[];
+  units: CountUnit[];
 };
 
 // Helpers for reading JSON whose shape can't be trusted.

@@ -1,5 +1,6 @@
 import type { Meal } from "./dates";
-import type { Nutrient, Portion, Unit } from "./nutrition";
+import { countLabel, unitName } from "./count-units";
+import { type Basis, type Nutrient, type Portion, portionSize, type Unit } from "./nutrition";
 
 export const MEAL_LABEL: Record<Meal, string> = {
   BREAKFAST: "Breakfast",
@@ -19,8 +20,13 @@ export const NUTRIENT_LABEL: Record<Nutrient, string> = {
 export const number = (n: number, places = 0) => n.toLocaleString("en-US", { maximumFractionDigits: places });
 export const kcal = (n: number | null) => (n === null ? "kcal unknown" : `${number(n)} kcal`);
 
-export function portionLabel({ amount, unit }: Portion, servingLabel: string | null) {
-  if (unit !== "SERVING") return `${number(amount, 2)} ${UNIT_LABEL[unit]}`;
-  if (servingLabel) return amount === 1 ? servingLabel : `${number(amount, 2)} × ${servingLabel}`;
-  return `${number(amount, 2)} ${amount === 1 ? "serving" : "servings"}`;
+/** "80 g" or "2 large eggs (100 g)". `servingLabel` names what is counted. */
+export function portionLabel(portion: Portion, { servingLabel, ...measure }: { basis: Basis | null; servingSize: number | null; servingLabel: string | null }) {
+  const amount = number(portion.amount, 2);
+  if (portion.unit !== "SERVING") return `${amount} ${UNIT_LABEL[portion.unit]}`;
+  const counted = countLabel(amount, unitName(servingLabel));
+  const size = measure.basis && measure.servingSize && portionSize({ ...measure, basis: measure.basis }, portion);
+  if (!size) return counted;
+  const weight = `${number(size, 1)} ${measure.basis === "PER_100ML" ? "ml" : "g"}`;
+  return counted.endsWith(")") ? `${counted}, ${weight}` : `${counted} (${weight})`;
 }

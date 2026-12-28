@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { MyFood } from "@/lib/data";
+import { useEffect, useRef, useState } from "react";
+import { loadUnits } from "@/app/actions";
+import type { Food, MyFood } from "@/lib/data";
 import type { BarcodeResult } from "@/lib/barcode-lookup";
+import type { CountUnit } from "@/lib/count-units";
 import type { OnlineFood } from "@/lib/online-food";
 import type { UsdaResults } from "@/lib/usda";
 
@@ -55,4 +57,20 @@ export function useUsdaSearch(search: string) {
 }
 
 export const useUsdaFood = (fdcId: string) => useJson<OnlineFood>(`/api/usda/food/${fdcId}`);
+/** What 1 of a food probably weighs. Null when USDA has no clear match. */
+export const useEstimate = (name: string | null) => useJson<{ from: string; unit: CountUnit } | null>(name && `/api/estimate?name=${encodeURIComponent(name)}`);
 export const useBarcode = (code: string) => useJson<BarcodeResult>(`/api/barcode/${encodeURIComponent(code)}`);
+
+/** Foods saved before they had count units get the rest of them the first time they're opened. True while that runs. */
+export function useAllUnits(food: Food | null) {
+  const asked = useRef(new Set<string>());
+  const [finished, setFinished] = useState<string | null>(null);
+  const id = food && !food.unitsLoaded ? food.id : null;
+  useEffect(() => {
+    if (!id || asked.current.has(id)) return;
+    asked.current.add(id);
+    // If this fails the food still works with the units it has, and the next opening tries again.
+    loadUnits(id).catch(() => {}).finally(() => setFinished(id));
+  }, [id]);
+  return id !== null && finished !== id;
+}

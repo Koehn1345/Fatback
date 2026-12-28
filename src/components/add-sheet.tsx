@@ -5,16 +5,19 @@ import { copyEntries, deleteEntries, logFood, logSavedMeal, logOnline, quickAdd 
 import type { Food, MyFood, Recent, SavedMeal } from "@/lib/data";
 import { displayBarcode } from "@/lib/barcode";
 import type { Day, Meal } from "@/lib/dates";
-import { kcal, MEAL_LABEL, portionLabel } from "@/lib/format";
-import { basePortion, type Measure, nutritionFor, type Nutrition, type Portion, sumNutrition } from "@/lib/nutrition";
+import { type FoodPortion, firstPortion } from "@/lib/food-portion";
+import { kcal, MEAL_LABEL } from "@/lib/format";
+import { type Nutrition, sumNutrition } from "@/lib/nutrition";
 import type { OnlineFood } from "@/lib/online-food";
+import type { PortionInput } from "@/lib/schemas";
 import type { UsdaResults } from "@/lib/usda";
 import { copiesOf } from "./copies";
 import { BarcodeScanner } from "./barcode-scanner";
 import { FavoriteButton } from "./favorite-button";
 import { Choice, FormError, MealChoice, NutritionFields, nutritionText, readNutrition, TextField, useError } from "./fields";
 import { FoodForm } from "./food-form";
-import { type Loaded, searchFoods, useBarcode, useUsdaFood, useUsdaSearch } from "./food-search";
+import { type Loaded, searchFoods, useAllUnits, useBarcode, useUsdaFood, useUsdaSearch } from "./food-search";
+import { foodSummary } from "./food-summary";
 import { PortionPicker, portionText, readPortion } from "./portion-picker";
 import { SavedMealEditor } from "./saved-meal-editor";
 import { IconButton, Sheet } from "./sheet";
@@ -24,7 +27,7 @@ type Tab = "recent" | "favorites" | "meals" | "quick";
 type Step =
   | { name: "pick" }
   | { name: "new" }
-  | { name: "portion"; food: Food; portion: Portion }
+  | { name: "portion"; food: Food; portion: FoodPortion | null }
   | { name: "usda"; food: OnlineFood }
   | { name: "scan" }
   | { name: "barcode"; code: string }
@@ -51,14 +54,14 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
     toast({ message: `Added ${name} to ${MEAL_LABEL[meal].toLowerCase()}`, undo: () => deleteEntries(ids) });
   }
 
-  function log(food: Food, portion: Portion) {
+  function log(food: Food, portion: PortionInput) {
     const id = crypto.randomUUID();
     run(() => logFood({ id, day, meal, foodId: food.id, ...portion }), () => added([id], food.name), setError);
   }
 
-  function logFound(food: OnlineFood, serving: number | null, portion: Portion) {
+  function logFound(food: OnlineFood, portion: PortionInput) {
     const id = crypto.randomUUID();
-    run(() => logOnline({ id, day, meal, source: food.source, sourceId: food.sourceId, serving, ...portion }), () => added([id], food.name), setError);
+    run(() => logOnline({ id, day, meal, source: food.source, sourceId: food.sourceId, ...portion }), () => added([id], food.name), setError);
   }
 
   function logAgain({ from, name }: Recent) {
@@ -77,17 +80,18 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
   if (step.name === "new") {
     return (
       <Sheet title="New food" onClose={onClose} onBack={back}>
-        <FoodForm initialName={search.trim()} onSaved={(food) => setStep({ name: "portion", food, portion: basePortion(food) })} />
+        <FoodForm initialName={search.trim()} onSaved={(food) => setStep({ name: "portion", food, portion: firstPortion(food) })} />
       </Sheet>
     );
   }
   if (step.name === "portion") {
-    const { food } = step;
+    // The page's copy is newer once more count units have loaded.
+    const food = foods.find((f) => f.id === step.food.id) ?? step.food;
     return (
       <Sheet title={food.name} onClose={onClose} onBack={back} action={<FavoriteButton food={food} />}>
         <div className="flex flex-col gap-4">
           {mealChoice}
-          <LogPortion values={food} measure={food} servingLabel={food.servingLabel} initial={step.portion} {...{ pending, logLabel }} onLog={(portion) => log(food, portion)} />
+          <MyPortion food={food} initial={step.portion} {...{ pending, logLabel }} onLog={(portion) => log(food, portion)} />
           <FormError>{error}</FormError>
         </div>
       </Sheet>
@@ -121,13 +125,13 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
           setError(null);
           setStep({ name: "scan" });
         }}
-        onSaved={(food) => setStep({ name: "portion", food, portion: basePortion(food) })}
+        onSaved={(food) => setStep({ name: "portion", food, portion: firstPortion(food) })}
       >
         {(food) => (
           <div className="flex flex-col gap-4">
             {mealChoice}
             {"id" in food ? (
-              <LogPortion values={food} measure={food} servingLabel={food.servingLabel} initial={food.portion} {...{ pending, logLabel }} onLog={(portion) => log(food, portion)} />
+              <MyPortion food={food} initial={food.portion} {...{ pending, logLabel }} onLog={(portion) => log(food, portion)} />
             ) : (
               <OnlinePortion food={food} {...{ pending, logLabel }} onLog={logFound} />
             )}
@@ -159,9 +163,10 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
     <Row
       key={food.id}
       name={food.name}
-      details={[foodKcal(food, food.portion), portionLabel(food.portion, food.servingLabel), food.brand]}
+      details={[foodSummary(food, food.portion), food.brand]}
       disabled={pending}
-      onLog={() => log(food, food.portion)}
+      // With no portion to repeat, the amount has to be asked for.
+      onLog={() => (food.portion ? log(food, { ...food.portion, newUnit: null }) : openFood(food))}
       onOpen={() => openFood(food)}
       openLabel={`Change portion of ${food.name}`}
     />
@@ -240,8 +245,6 @@ export function AddSheet({ day, initialMeal, foods, recents, meals, onClose }: P
   );
 }
 
-const foodKcal = (food: Nutrition & Measure, portion: Portion) => kcal(nutritionFor(food, food, portion).calories);
-
 function mealKcal({ items }: SavedMeal) {
   const { value, unknown } = sumNutrition(items).calories;
   return unknown === items.length ? kcal(null) : kcal(value).replace(" ", unknown ? "+ " : " ");
@@ -303,13 +306,11 @@ function SearchResults({ search, foods, usda, foodRow, onOpen }: { search: strin
           <ul className="divide-y divide-line">
             {section.foods.map((food) => {
               // Basic foods are compared per 100 g, brands by their serving.
-              const [serving] = food.brand || food.basis === "PER_100ML" ? food.servings : [];
-              const measure = { basis: food.basis, servingSize: serving?.size ?? null };
-              const portion = basePortion(measure);
+              const portion = food.brand || food.basis === "PER_100ML" ? firstPortion(food) : null;
               return (
                 <li key={food.sourceId}>
                   <button onClick={() => onOpen(food)} className="flex min-h-15 w-full items-center gap-2 py-2 text-left">
-                    <RowText name={food.name} details={[kcal(nutritionFor(food, measure, portion).calories), serving ? servingText(serving, food) : portionLabel(portion, null), food.brand]} />
+                    <RowText name={food.name} details={[foodSummary(food, portion), food.brand]} />
                     <svg viewBox="0 0 24 24" className="size-5 shrink-0 fill-none stroke-muted stroke-2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M9 5l7 7-7 7" />
                     </svg>
@@ -330,12 +331,9 @@ function SearchResults({ search, foods, usda, foodRow, onOpen }: { search: strin
   );
 }
 
-const servingText = ({ label, size }: { label: string | null; size: number }, { basis }: { basis: OnlineFood["basis"] }) =>
-  [label, portionLabel({ amount: size, unit: basis === "PER_100ML" ? "ML" : "G" }, null)].filter(Boolean).join(", ");
+type OnlinePortionProps = { pending: boolean; logLabel: string; onLog: (food: OnlineFood, portion: PortionInput) => void };
 
-type OnlinePortionProps = { pending: boolean; logLabel: string; onLog: (food: OnlineFood, serving: number | null, portion: Portion) => void };
-
-/** Search results leave out serving sizes, so the full food is loaded first. */
+/** Search results leave out count units, so the full food is loaded first. */
 function UsdaPortion({ fdcId, ...props }: { fdcId: string } & OnlinePortionProps) {
   const loaded = useUsdaFood(fdcId);
   if (loaded.state === "error") return <FormError>{loaded.error}</FormError>;
@@ -343,28 +341,18 @@ function UsdaPortion({ fdcId, ...props }: { fdcId: string } & OnlinePortionProps
   return <OnlinePortion food={loaded.data} {...props} />;
 }
 
-function OnlinePortion({ food, pending, logLabel, onLog }: { food: OnlineFood } & OnlinePortionProps) {
-  const [chosen, setChosen] = useState(0);
-  const serving = food.servings[chosen];
-  const measure = { basis: food.basis, servingSize: serving?.size ?? null };
+function OnlinePortion({ food, onLog, ...props }: { food: OnlineFood } & OnlinePortionProps) {
   return (
     <>
       <p className="-my-2 text-sm text-muted">{[food.brand, food.source === "USDA" ? "From USDA" : "From Open Food Facts"].filter(Boolean).join(" · ")}</p>
-      {food.servings.length > 1 && (
-        <label className="block text-sm font-medium">
-          Serving size
-          <select value={chosen} onChange={(e) => setChosen(Number(e.target.value))} className="field mt-1 font-normal">
-            {food.servings.map((s, i) => (
-              <option key={i} value={i}>
-                {servingText(s, food)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <LogPortion key={chosen} values={food} measure={measure} servingLabel={serving?.label ?? null} initial={basePortion(measure)} {...{ pending, logLabel }} onLog={(portion) => onLog(food, serving ? chosen : null, portion)} />
+      <LogPortion food={food} initial={firstPortion(food)} {...props} onLog={(portion) => onLog(food, portion)} />
     </>
   );
+}
+
+function MyPortion({ food, ...props }: { food: Food } & Omit<React.ComponentProps<typeof LogPortion>, "food">) {
+  useAllUnits(food);
+  return <LogPortion food={food} {...props} />;
 }
 
 /** Looks a barcode up, then shows the food's portion or, if nobody has it, a form to add it. */
@@ -392,13 +380,12 @@ function ScannedFood({ code, foods, onClose, onBack, onSaved, children }: { code
   const result = loaded.data;
   if (result.kind === "missing") {
     const { barcode, partial, problem } = result;
-    const draft = partial ? { ...partial, servingSize: partial.servings[0]?.size ?? null, servingLabel: partial.servings[0]?.label ?? null } : undefined;
     return (
       <Sheet title="New food" onClose={onClose} onBack={onBack}>
         <p className="mb-3 text-muted">
           {problem ? `${problem} You can add the food from its label instead.` : partial ? "This product is listed without calories. Fill in the rest from its label." : "No database has this barcode. Add it from the label once, and the next scan finds it."}
         </p>
-        <FoodForm draft={draft} initialBarcode={barcode} onSaved={onSaved} />
+        <FoodForm draft={partial ?? undefined} initialBarcode={barcode} onSaved={onSaved} />
       </Sheet>
     );
   }
@@ -418,12 +405,14 @@ function ScannedFood({ code, foods, onClose, onBack, onSaved, children }: { code
   );
 }
 
-function LogPortion({ values, measure, servingLabel, initial, pending, logLabel, onLog }: { values: Nutrition; measure: Measure; servingLabel: string | null; initial: Portion; pending: boolean; logLabel: string; onLog: (p: Portion) => void }) {
-  const [text, setText] = useState(() => portionText(initial));
-  const portion = readPortion(text);
+type Loggable = Nutrition & Parameters<typeof portionText>[0] & { name: string; brand: string | null };
+
+function LogPortion({ food, initial, pending, logLabel, onLog }: { food: Loggable; initial: FoodPortion | null; pending: boolean; logLabel: string; onLog: (p: PortionInput) => void }) {
+  const [text, setText] = useState(() => portionText(food, initial));
+  const portion = readPortion(food, text);
   return (
     <>
-      <PortionPicker {...{ values, measure, servingLabel }} value={text} onChange={setText} />
+      <PortionPicker values={food} food={food} estimateFor={food.brand ? null : food.name} canAdd={food.basis !== "PER_SERVING"} value={text} onChange={setText} />
       <button className="btn-primary" disabled={!portion || pending} onClick={() => portion && onLog(portion)}>
         {logLabel}
       </button>

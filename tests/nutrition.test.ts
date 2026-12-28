@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedUnits, basePortion, convertPortion, type Nutrition, nutritionFor, sumNutrition, toStored } from "@/lib/nutrition";
+import { allowedUnits, convertPortion, type Nutrition, nutritionFor, sumNutrition, toStored } from "@/lib/nutrition";
 
 const oats: Nutrition = { calories: 380, proteinG: 13, carbsG: 68, fatG: 6.5, sugarG: 1 };
 const byWeight = { basis: "PER_100G", servingSize: 40 } as const;
@@ -19,7 +19,7 @@ describe("macro math", () => {
 
   it("scales by grams and ounces", () => {
     expect(nutritionFor(oats, byWeight, { amount: 250, unit: "G" }).calories).toBe(950);
-    expect(nutritionFor(oats, byWeight, { amount: 1, unit: "OZ" }).calories).toBe(107.728);
+    expect(nutritionFor(oats, byWeight, { amount: 1, unit: "OZ" }).calories).toBe(107.73);
   });
 
   it("scales liquids by ml and fluid ounces", () => {
@@ -64,13 +64,6 @@ describe("units", () => {
     expect(convertPortion(milk, { amount: 8, unit: "FL_OZ" }, "ML")).toEqual({ amount: 236.6, unit: "ML" });
     expect(convertPortion(byWeight, { amount: 60, unit: "G" }, "SERVING")).toEqual({ amount: 1.5, unit: "SERVING" });
   });
-
-  it("treats 1x as one serving, or 100 g without one", () => {
-    expect(basePortion(byWeight)).toEqual({ amount: 1, unit: "SERVING" });
-    expect(basePortion(byWeight, "G")).toEqual({ amount: 40, unit: "G" });
-    expect(basePortion({ basis: "PER_100G", servingSize: null })).toEqual({ amount: 100, unit: "G" });
-    expect(basePortion(burrito)).toEqual({ amount: 1, unit: "SERVING" });
-  });
 });
 
 describe("storing label values", () => {
@@ -81,16 +74,16 @@ describe("storing label values", () => {
     expect(stored.basis).toBe("PER_100G");
     expect(stored.values.calories).toBe(324.324);
     expect(stored.values.sugarG).toBeNull();
-    const back = nutritionFor(stored.values, stored, { amount: 1, unit: "SERVING" });
+    const back = nutritionFor(stored.values, { ...stored, servingSize: 37 }, { amount: 1, unit: "SERVING" });
     expect(back.calories).toBeCloseTo(120, 2);
     expect(back.fatG).toBeCloseTo(1.5, 2);
   });
 
   it("keeps per-serving values when the weight is unknown", () => {
-    expect(toStored(label, "SERVING", { size: null, unit: "G" })).toEqual({ basis: "PER_SERVING", servingSize: null, values: label });
+    expect(toStored(label, "SERVING", { size: null, unit: "G" })).toEqual({ basis: "PER_SERVING", values: label });
   });
 
   it("stores per 100 ml as typed", () => {
-    expect(toStored(label, "100ML", { size: 240, unit: "ML" })).toEqual({ basis: "PER_100ML", servingSize: 240, values: label });
+    expect(toStored(label, "100ML", { size: 240, unit: "ML" })).toEqual({ basis: "PER_100ML", values: label });
   });
 });

@@ -1,6 +1,7 @@
 import { normalizeBarcode } from "./barcode";
+import { type CountUnit, labelUnits, portionUnits } from "./count-units";
 import { type Basis, mapNutrients, type Nutrient, type Nutrition, round } from "./nutrition";
-import { amount, isObject, list, type OnlineFood, type Raw, type Serving, text, tidyName } from "./online-food";
+import { amount, isObject, list, type OnlineFood, type Raw, text, tidyName } from "./online-food";
 
 /** USDA nutrient numbers, best first. Newer lab data uses 958 and 957 for calories and 269.3 for sugar. */
 const NUMBERS: Record<Nutrient, string[]> = {
@@ -26,14 +27,14 @@ function nutrients(rows: Raw[]): Nutrition {
   });
 }
 
-function brandedServing(food: Raw): { basis: Basis; servings: Serving[] } {
+function brandedUnits(food: Raw): { basis: Basis; units: CountUnit[] } {
   const unit = text(food.servingSizeUnit).toLowerCase();
   const isMl = unit === "ml" || unit === "mlt";
   const size = isMl || unit === "g" || unit === "grm" ? amount(food.servingSize) : null;
-  const label = text(food.householdServingFullText).slice(0, 100);
+  const label = tidyName(text(food.householdServingFullText)).toLowerCase();
   return {
     basis: isMl ? "PER_100ML" : "PER_100G",
-    servings: size ? [{ label: label ? tidyName(label).toLowerCase() : null, size: round(size) }] : [],
+    units: size ? labelUnits(label, size) : [],
   };
 }
 
@@ -47,15 +48,14 @@ function portionName(portion: Raw) {
   return `${round(amount(portion.amount) || amount(portion.value) || 1, 2)} ${parts.join(", ")}`;
 }
 
-function measuredServings(rows: Raw[]): Serving[] {
+function householdUnits(rows: Raw[], food: string): CountUnit[] {
   const order = (row: Raw) => amount(row.sequenceNumber ?? row.rank) ?? 0;
-  const servings = new Map<string, Serving>();
-  for (const row of [...rows].sort((a, b) => order(a) - order(b))) {
+  const portions = [...rows].sort((a, b) => order(a) - order(b)).flatMap((row) => {
     const size = amount(row.gramWeight);
-    const label = portionName(row)?.slice(0, 100);
-    if (size && label && !servings.has(label)) servings.set(label, { label, size: round(size) });
-  }
-  return [...servings.values()];
+    const label = portionName(row);
+    return size && label ? [{ label, size }] : [];
+  });
+  return portionUnits(portions, food);
 }
 
 /** Reads a food from either a search result or a details response. Null if it has no usable id or name. */
@@ -72,8 +72,8 @@ export function parseUsdaFood(food: unknown): OnlineFood | null {
     barcode: branded ? normalizeBarcode(text(food.gtinUpc)) : null,
     ...nutrients(list(food.foodNutrients)),
     ...(branded
-      ? brandedServing(food)
-      : { basis: "PER_100G" as const, servings: measuredServings([...list(food.foodPortions), ...list(food.foodMeasures)]) }),
+      ? brandedUnits(food)
+      : { basis: "PER_100G" as const, units: householdUnits([...list(food.foodPortions), ...list(food.foodMeasures)], name) }),
   };
 }
 

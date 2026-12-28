@@ -28,7 +28,7 @@ describe("branded foods", () => {
       brand: "Chobani",
       barcode: "00818290019592",
       basis: "PER_100G",
-      servings: [{ label: null, size: 150 }],
+      units: [{ name: "serving", size: 150, isEstimate: false }],
       calories: 93.3,
       proteinG: 7.33,
       carbsG: 12,
@@ -45,12 +45,12 @@ describe("branded foods", () => {
   it("stores drinks per 100 ml", () => {
     const drink = parseUsdaFood({ ...yogurt, servingSize: 355, servingSizeUnit: "MLT", householdServingFullText: "1 CAN" })!;
     expect(drink.basis).toBe("PER_100ML");
-    expect(drink.servings).toEqual([{ label: "1 can", size: 355 }]);
+    expect(drink.units).toEqual([{ name: "can", size: 355, isEstimate: false }]);
   });
 
   it("offers no serving when the size isn't a weight or volume", () => {
-    expect(parseUsdaFood({ ...yogurt, servingSizeUnit: "IU" })!.servings).toEqual([]);
-    expect(parseUsdaFood({ ...yogurt, servingSize: 0 })!.servings).toEqual([]);
+    expect(parseUsdaFood({ ...yogurt, servingSizeUnit: "IU" })!.units).toEqual([]);
+    expect(parseUsdaFood({ ...yogurt, servingSize: 0 })!.units).toEqual([]);
   });
 });
 
@@ -66,16 +66,16 @@ describe("basic foods", () => {
     ],
   };
 
-  it("reads details with every serving size, in USDA's order", () => {
+  it("reads details with every portion, single items first", () => {
     expect(parseUsdaFood(banana)).toMatchObject({
       calories: 89,
       carbsG: 22.84,
       sugarG: 12.23,
       brand: null,
       barcode: null,
-      servings: [
-        { label: "1 cup, mashed", size: 225 },
-        { label: '1 medium (7" to 7-7/8" long)', size: 118 },
+      units: [
+        { name: 'medium banana (7" to 7-7/8" long)', size: 118 },
+        { name: "cup, mashed", size: 225 },
       ],
     });
   });
@@ -92,9 +92,9 @@ describe("basic foods", () => {
       { sequenceNumber: 3, amount: 0.5, measureUnit: { name: "cup" }, modifier: "sliced", gramWeight: 75 },
       { sequenceNumber: 4, amount: 1, measureUnit: { name: "RACC" }, gramWeight: 140 },
     ];
-    expect(parseUsdaFood({ ...banana, foodPortions })!.servings).toEqual([
-      { label: "1 banana", size: 126 },
-      { label: "0.5 cup, sliced", size: 75 },
+    expect(parseUsdaFood({ ...banana, foodPortions })!.units).toEqual([
+      { name: "banana", size: 126, isEstimate: false },
+      { name: "cup, sliced", size: 150, isEstimate: false },
     ]);
   });
 });

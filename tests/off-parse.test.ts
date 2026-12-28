@@ -36,14 +36,21 @@ describe("Open Food Facts", () => {
       carbsG: 74.359,
       fatG: 6.41,
       sugarG: 5.128,
-      servings: [{ label: null, size: 39 }],
+      units: [{ name: "serving", size: 39, isEstimate: false }],
     });
   });
 
   it("keeps drinks per 100 ml, and drops a serving in the wrong unit", () => {
     const can = { serving_size: "1 can (355 ml)", serving_quantity: 355, serving_quantity_unit: "ml" };
-    expect(withSet({ per: "100ml" }, can)).toMatchObject({ basis: "PER_100ML", servings: [{ label: "1 can", size: 355 }] });
-    expect(withSet({ per: "100ml" })!.servings).toEqual([]);
+    expect(withSet({ per: "100ml" }, can)).toMatchObject({ basis: "PER_100ML", units: [{ name: "can", size: 355, isEstimate: false }] });
+    expect(withSet({ per: "100ml" })!.units).toEqual([]);
+  });
+
+  it("splits a serving into pieces when the label counts them", () => {
+    const cookies = { serving_size: "6 cookies (30 g)", serving_quantity: 30 };
+    expect(withSet({}, cookies)!.units).toMatchObject([{ name: "serving (6 cookies)", size: 30 }, { name: "cookie", size: 5 }]);
+    // With no weight on the label, sizes are in servings.
+    expect(withSet({ per: "serving" }, { serving_size: "2 cookies" })).toMatchObject({ basis: "PER_SERVING", units: [{ size: 1 }, { name: "cookie", size: 0.5 }] });
   });
 
   it("counts values guessed from the ingredients as unknown", () => {

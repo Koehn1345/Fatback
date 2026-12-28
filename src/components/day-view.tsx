@@ -113,7 +113,7 @@ export function DayView({ day, today, followsToday, timezone, entries, previous,
                         <span className="block truncate font-medium">{entry.name}</span>
                         {entry.basis && (
                           <span className="block truncate text-sm text-muted">
-                            {[portionLabel(entry, entry.servingLabel), entry.brand].filter(Boolean).join(" · ")}
+                            {[portionLabel(entry, entry), entry.brand].filter(Boolean).join(" · ")}
                           </span>
                         )}
                       </span>
@@ -134,7 +134,7 @@ export function DayView({ day, today, followsToday, timezone, entries, previous,
       </div>
 
       {adding && <AddSheet day={target} initialMeal={mealAt(timezone)} {...{ foods, recents, meals }} onClose={() => setAdding(false)} />}
-      {editing && <EntrySheet entry={editing} onClose={() => setEditing(null)} />}
+      {editing && <EntrySheet entry={editing} food={foods.find((f) => f.id === editing.foodId) ?? null} onClose={() => setEditing(null)} />}
       {openMeal && <MealSheet meal={openMeal} entries={entries.filter((e) => e.meal === openMeal)} day={day} today={today} onClose={() => setOpenMeal(null)} />}
     </div>
   );

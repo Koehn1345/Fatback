@@ -30,7 +30,7 @@ async function checkUsda() {
     const { basic, branded } = await searchUsda("banana");
     const food = basic[0] && (await getUsdaFood(basic[0].sourceId));
     const names = basic.slice(0, 3).map((f) => f.name).join("; ");
-    console.log(`USDA search works: ${basic.length} basic foods (${names}), ${branded.length} branded, ${food?.servings.length ?? 0} serving sizes for the first.`);
+    console.log(`USDA search works: ${basic.length} basic foods (${names}), ${branded.length} branded, count units for the first: ${food?.units.map((u) => `${u.name} ${u.size} g`).join("; ") || "none"}.`);
     const barcode = branded.find((f) => f.barcode)?.barcode;
     if (barcode) console.log(`USDA barcode lookup ${(await findUsdaBarcode(barcode)) ? "works" : "found nothing for a listed product"}.`);
   } catch (error) {

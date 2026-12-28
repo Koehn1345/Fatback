@@ -1,8 +1,10 @@
 import "server-only";
-import type { Food as DbFood, LogEntry } from "@/generated/prisma/client";
+import type { FoodUnit as DbUnit, Food as DbFoodRow, LogEntry } from "@/generated/prisma/client";
 import { type Day, DEFAULT_TIMEZONE, fromDbDate, localDay, toDbDate } from "./dates";
 import { db } from "./db";
-import { allowedUnits, basePortion, type Basis, mapNutrients, type Nutrition, nutritionFor, type Portion } from "./nutrition";
+import type { CountUnit } from "./count-units";
+import { type FoodPortion, measureOf, startingPortion } from "./food-portion";
+import { type Basis, mapNutrients, type Nutrition, nutritionFor, type Portion } from "./nutrition";
 import { QUICK_ADD_NAME, rankRecents } from "./recents";
 import type { Entry } from "./schemas";
 import { type Targets, targetsFor } from "./targets";
@@ -11,33 +13,47 @@ type Num = { toNumber(): number } | null;
 const num = (d: Num) => d?.toNumber() ?? null;
 export const toNutrition = (row: Record<keyof Nutrition, Num>): Nutrition => mapNutrients((n) => num(row[n]));
 
+/** A food with its count units, first one first. */
+export type DbFood = DbFoodRow & { units: DbUnit[] };
+export const withUnits = { units: { orderBy: { position: "asc" } } } as const;
+
+export type FoodUnit = CountUnit & { id: string };
 export type Food = Nutrition & {
   id: string;
   name: string;
   brand: string | null;
   basis: Basis;
-  servingSize: number | null;
-  servingLabel: string | null;
+  units: FoodUnit[];
+  /** False for foods saved before they had count units, until the rest are looked up. */
+  unitsLoaded: boolean;
   barcode: string | null;
   isFavorite: boolean;
   /** Set for foods that came from USDA. */
   usdaId: string | null;
 };
-/** A food plus what a tap logs: the last portion used, or 1x. */
-export type MyFood = Food & { portion: Portion; lastUsed: number | null };
+/** A food plus what a tap logs. Null means the amount has to be asked for first. */
+export type MyFood = Food & { portion: FoodPortion | null; lastUsed: number | null };
 
 export const toFood = (f: DbFood): Food => ({
   id: f.id,
   name: f.name,
   brand: f.brand,
   basis: f.basis,
-  servingSize: num(f.servingSize),
-  servingLabel: f.servingLabel,
+  units: f.units.map(({ id, name, size, isEstimate }) => ({ id, name, size: size.toNumber(), isEstimate })),
+  unitsLoaded: f.unitsLoadedAt !== null,
   barcode: f.barcode,
   isFavorite: f.isFavorite,
   usdaId: f.source === "USDA" ? f.sourceId : null,
   ...toNutrition(f),
 });
+
+type StoredPortion = { amount: { toNumber(): number }; unit: Portion["unit"]; foodUnitId: string | null };
+
+/** Portions from before foods had count units don't name one. They used the food's only serving, now its first unit. */
+export function toPortion(food: Food, { amount, unit, foodUnitId }: StoredPortion): FoodPortion {
+  const counted = unit === "SERVING" ? (foodUnitId ? food.units.find((u) => u.id === foodUnitId) : food.units[0]) : null;
+  return { amount: amount.toNumber(), unit, count: counted?.name ?? null };
+}
 
 export const toEntry = (e: LogEntry): Entry => ({
   id: e.id,
@@ -60,6 +76,7 @@ export const toEntry = (e: LogEntry): Entry => ({
   },
   servingSize: num(e.servingSize),
   servingLabel: e.servingLabel,
+  foodUnitId: e.foodUnitId,
   createdAt: e.createdAt.toISOString(),
 });
 
@@ -76,20 +93,18 @@ export async function getEntries(day: Day) {
 
 export async function getFoods(): Promise<MyFood[]> {
   const [rows, last] = await Promise.all([
-    db.food.findMany({ where: { archivedAt: null }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
-    db.$queryRaw<{ foodId: string; amount: { toNumber(): number }; unit: Portion["unit"]; createdAt: Date }[]>`
-      SELECT DISTINCT ON ("foodId") "foodId", "amount", "unit", "createdAt" FROM "LogEntry"
+    db.food.findMany({ where: { archivedAt: null }, orderBy: [{ name: "asc" }, { id: "asc" }], include: withUnits }),
+    db.$queryRaw<(StoredPortion & { foodId: string; createdAt: Date })[]>`
+      SELECT DISTINCT ON ("foodId") "foodId", "amount", "unit", "foodUnitId", "createdAt" FROM "LogEntry"
       WHERE "foodId" IS NOT NULL ORDER BY "foodId", "createdAt" DESC`,
   ]);
   const lastById = new Map(last.map((l) => [l.foodId, l]));
   return rows.map((row) => {
     const food = toFood(row);
     const used = lastById.get(food.id);
-    // A corrected food may no longer support the unit it was last logged in.
-    const usable = used && allowedUnits(food).includes(used.unit);
     return {
       ...food,
-      portion: usable ? { amount: used.amount.toNumber(), unit: used.unit } : basePortion(food),
+      portion: startingPortion(food, used ? toPortion(food, used) : null),
       lastUsed: used?.createdAt.getTime() ?? null,
     };
   });
@@ -117,35 +132,48 @@ export async function getRecents(): Promise<Recent[]> {
     .map(({ id, foodId, name, calories }) => ({ from: id, foodId, name, calories }));
 }
 
-export type SavedMealItem = Nutrition & Portion & { id: string; name: string; servingLabel: string | null; isFood: boolean };
+/** `food` is null for quick adds. `servingSize` and `servingLabel` describe the unit that is counted. */
+export type SavedMealItem = Nutrition & FoodPortion & { id: string; name: string; basis: Basis | null; servingSize: number | null; servingLabel: string | null; food: Food | null };
 export type SavedMeal = { id: string; name: string; items: SavedMealItem[] };
 
 export async function getSavedMeals(): Promise<SavedMeal[]> {
   const rows = await db.savedMeal.findMany({
     orderBy: [{ name: "asc" }, { id: "asc" }],
-    include: { items: { orderBy: { position: "asc" }, include: { food: true } } },
+    include: { items: { orderBy: { position: "asc" }, include: { food: { include: withUnits } } } },
   });
   return rows.map(({ id, name, items }) => ({
     id,
     name,
     items: items.map((item) => {
-      const portion = { amount: item.amount.toNumber(), unit: item.unit };
       const food = item.food && toFood(item.food);
+      const portion = food ? toPortion(food, item) : { amount: item.amount.toNumber(), unit: item.unit, count: null };
       return {
         id: item.id,
         name: food?.name ?? item.name,
         ...portion,
         ...(food ? portionNutrition(food, portion) : toNutrition(item)),
-        servingLabel: food?.servingLabel ?? null,
-        isFood: food !== null,
+        ...(food ? measureOf(food, portion.count) : { basis: null, servingSize: null, servingLabel: null }),
+        food,
       };
     }),
   }));
 }
 
 /** Unknown, rather than wrong, if the food was corrected and lost the unit this portion uses. */
-const portionNutrition = (food: Food, portion: Portion): Nutrition =>
-  allowedUnits(food).includes(portion.unit) ? nutritionFor(food, food, portion) : mapNutrients(() => null);
+const portionNutrition = (food: Food, portion: FoodPortion): Nutrition =>
+  startingPortion(food, portion) === portion ? nutritionFor(food, measureOf(food, portion.count), portion) : mapNutrients(() => null);
+
+/** Count units came after this. Entries from before it may be 100 g only because the app suggested it. */
+const COUNT_UNITS_SINCE = new Date("2026-12-28T18:00:00Z");
+
+/** Older entries logged at exactly 100 g, for me to check. Ones I've since changed to a count unit drop off. */
+export async function getHundredGramEntries() {
+  const rows = await db.logEntry.findMany({
+    where: { basis: "PER_100G", createdAt: { lt: COUNT_UNITS_SINCE }, foodUnitId: null, unit: { in: ["G", "SERVING"] } },
+    orderBy: [{ day: "desc" }, { createdAt: "desc" }],
+  });
+  return rows.map(toEntry).filter((e) => (e.unit === "G" ? e.amount : e.amount * (e.servingSize ?? 0)) === 100);
+}
 
 /** The plan in force on `day`, or null if none had started. */
 export async function getPlan(day: Day) {

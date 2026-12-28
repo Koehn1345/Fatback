@@ -1,4 +1,5 @@
 import "server-only";
+import { type CountUnit, isSameFood } from "./count-units";
 import { fetchJson, LookupError } from "./lookup";
 import type { OnlineFood } from "./online-food";
 import { cleanQuery, findByBarcode, parseUsdaFood, parseUsdaSearch, plainestFirst } from "./usda-parse";
@@ -37,6 +38,19 @@ export async function getUsdaFood(fdcId: string): Promise<OnlineFood> {
   const food = parseUsdaFood(await request(`/food/${fdcId}`));
   if (!food) throw new LookupError("USDA's details for that food can't be read.");
   return food;
+}
+
+/** What 1 of a food weighs, from a USDA food that is plainly the same thing. Null when there's no clear match. */
+export async function estimateUnit(name: string): Promise<{ from: string; unit: CountUnit } | null> {
+  const query = cleanQuery(name);
+  if (!query) return null;
+  const search = { query, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 50, requireAllWords: true };
+  const matches = plainestFirst(parseUsdaSearch(await request("/foods/search", search))).filter((food) => isSameFood(name, food.name));
+  for (const { sourceId, name: from } of matches.slice(0, 2)) {
+    const [unit] = (await getUsdaFood(sourceId)).units;
+    if (unit) return { from, unit: { ...unit, isEstimate: true } };
+  }
+  return null;
 }
 
 /** `barcode` is in its 14-digit form. USDA lists codes with varying leading zeros, so each form is tried. */

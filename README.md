@@ -75,7 +75,10 @@ TEST_DATABASE_URL="postgresql://..." npm test
 
 ## How the numbers work
 
-- **Nutrition is stored per 100 g or 100 ml**, plus a serving size. Foods with no known weight are stored per serving and can't be logged by weight.
+- **Nutrition is stored per 100 g or 100 ml**, and a portion is that value x total grams / 100. 1 oz is 28.35 g. Grams and ml are never converted into each other.
+- **Every food can be logged by weight or by count.** Count units, such as "large egg" at 50 g, come from USDA's household portions, from the label's serving, or from you. 1 count is never assumed to be 100 g: a food without a count unit asks what 1 weighs and remembers the answer.
+- **Foods whose label gives no weight** are stored per serving and can only be logged by count.
+- **A food starts on the last portion you logged.** The first time, that's 1 of its first count unit, or a blank weight.
 - **Each log entry keeps its own copy** of the food's values, so correcting a food never changes past days.
 - **Unknown isn't zero.** A missing value is stored as null, and totals that include one are marked with a +.
 - **Search looks at your own foods first**, then USDA FoodData Central. A USDA food is saved to your foods the first time you log it, and later imports never overwrite your corrections.

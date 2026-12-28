@@ -28,7 +28,7 @@ export const NumberField = (props: React.ComponentProps<typeof TextField>) => (
 );
 
 /** One choice from a few. */
-export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string; disabled?: boolean }[]; value: T; onChange: (v: T) => void }) {
   return (
     <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-bg p-1">
       {options.map((o) => (
@@ -37,8 +37,9 @@ export function Choice<T extends string>({ label, options, value, onChange }: { 
           type="button"
           role="radio"
           aria-checked={o.value === value}
+          disabled={o.disabled}
           onClick={() => onChange(o.value)}
-          className="min-h-11 rounded-lg px-1 text-sm font-medium text-muted aria-checked:bg-card aria-checked:font-semibold aria-checked:text-ink aria-checked:shadow-sm"
+          className="min-h-11 rounded-lg px-1 text-sm font-medium text-muted aria-checked:bg-card aria-checked:font-semibold aria-checked:text-ink aria-checked:shadow-sm disabled:opacity-40"
         >
           {o.label}
         </button>

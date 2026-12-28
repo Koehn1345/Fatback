@@ -1,16 +1,18 @@
 import { signOut } from "@/app/actions";
 import { TimezoneForm } from "@/components/timezone-form";
 import { requireAuth } from "@/lib/auth";
-import { getTimezone } from "@/lib/data";
+import { HundredGramEntries } from "@/components/hundred-gram-entries";
+import { getFoods, getHundredGramEntries, getTimezone } from "@/lib/data";
 
 export default async function SettingsPage() {
   await requireAuth();
-  const current = await getTimezone();
+  const [current, entries, foods] = await Promise.all([getTimezone(), getHundredGramEntries(), getFoods()]);
   const zones = [...new Set([current, ...Intl.supportedValuesOf("timeZone"), "UTC"])].sort();
   return (
     <>
       <h1 className="mb-3 text-2xl font-bold">Settings</h1>
       <TimezoneForm current={current} zones={zones} />
+      {entries.length > 0 && <HundredGramEntries entries={entries} foods={foods} />}
       <section className="card mt-4 p-4">
         <h2 className="font-bold">Food data</h2>
         <p className="mt-1 text-sm text-muted">

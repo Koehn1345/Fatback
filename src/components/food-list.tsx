@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { setFoodArchived } from "@/app/actions";
 import type { MyFood } from "@/lib/data";
-import { kcal, portionLabel } from "@/lib/format";
-import { basePortion, nutritionFor } from "@/lib/nutrition";
-import { searchFoods } from "./food-search";
+import { firstPortion } from "@/lib/food-portion";
+import { searchFoods, useAllUnits } from "./food-search";
 import { FavoriteButton } from "./favorite-button";
+import { foodSummary } from "./food-summary";
 import { FoodForm } from "./food-form";
 import { Sheet } from "./sheet";
 import { useAction, useToast } from "./toast";
@@ -18,6 +18,8 @@ export function FoodList({ foods }: { foods: MyFood[] }) {
   const [open, setOpen] = useState<MyFood | "new" | null>(null);
   const found = searchFoods(foods, search);
   const close = () => setOpen(null);
+  const loading = useAllUnits(open === "new" ? null : open);
+  const current = open && open !== "new" ? (foods.find((f) => f.id === open.id) ?? open) : null;
 
   const remove = (food: MyFood) =>
     run(() => setFoodArchived(food.id, true), () => {
@@ -48,7 +50,7 @@ export function FoodList({ foods }: { foods: MyFood[] }) {
                   <button onClick={() => setOpen(food)} className="min-h-14 w-full px-4 py-2 text-left">
                     <span className="block truncate font-medium">{food.name}</span>
                     <span className="block truncate text-sm text-muted">
-                      {[kcal(nutritionFor(food, food, basePortion(food)).calories), portionLabel(basePortion(food), food.servingLabel), food.brand].filter(Boolean).join(" · ")}
+                      {[foodSummary(food, firstPortion(food)), food.brand].filter(Boolean).join(" · ")}
                     </span>
                   </button>
                 </li>
@@ -62,11 +64,11 @@ export function FoodList({ foods }: { foods: MyFood[] }) {
           <FoodForm onSaved={close} />
         </Sheet>
       )}
-      {open && open !== "new" && (
-        <Sheet title="Edit food" onClose={close} action={<FavoriteButton food={open} />}>
+      {current && (
+        <Sheet title="Edit food" onClose={close} action={<FavoriteButton food={current} />}>
           <p className="mb-3 text-sm text-muted">Changes apply from now on. Food you already logged keeps its old values.</p>
-          <FoodForm food={open} onSaved={close} />
-          <button className="btn w-full text-over" disabled={pending} onClick={() => remove(open)}>
+          {loading ? <p className="py-6 text-muted">Loading count units…</p> : <FoodForm food={current} onSaved={close} />}
+          <button className="btn w-full text-over" disabled={pending} onClick={() => remove(current)}>
             Delete food
           </button>
         </Sheet>

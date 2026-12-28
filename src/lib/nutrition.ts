@@ -7,9 +7,10 @@ export type Nutrition = Record<Nutrient, number | null>;
 export type Basis = "PER_100G" | "PER_100ML" | "PER_SERVING";
 export type Unit = "SERVING" | "G" | "OZ" | "ML" | "FL_OZ";
 export type Portion = { amount: number; unit: Unit };
+/** `servingSize` is what 1 count holds: grams, ml, or servings for a food with no known weight. */
 export type Measure = { basis: Basis; servingSize: number | null };
 
-export const GRAMS_PER_OZ = 28.349523125;
+export const GRAMS_PER_OZ = 28.35;
 export const ML_PER_FL_OZ = 29.5735295625;
 
 /** Grams or ml in one of each unit. */
@@ -31,16 +32,13 @@ function unitSize(measure: Measure, unit: Unit): number {
   if (!allowedUnits(measure).includes(unit)) {
     throw new Error(`Unit ${unit} can't be used for this food`);
   }
-  return unit === "SERVING" ? measure.servingSize! : UNIT_SIZE[unit];
+  return unit === "SERVING" ? (measure.servingSize ?? 1) : UNIT_SIZE[unit];
 }
 
 /** How many times the stored nutrition values this portion is worth. */
 export function portionFactor(measure: Measure, { amount, unit }: Portion): number {
-  if (measure.basis === "PER_SERVING") {
-    if (unit !== "SERVING") throw new Error(`Unit ${unit} can't be used for this food`);
-    return amount;
-  }
-  return (amount * unitSize(measure, unit)) / 100;
+  const size = amount * unitSize(measure, unit);
+  return measure.basis === "PER_SERVING" ? size : size / 100;
 }
 
 export function scale(base: Nutrition, factor: number): Nutrition {
@@ -51,18 +49,15 @@ export function nutritionFor(base: Nutrition, measure: Measure, portion: Portion
   return scale(base, portionFactor(measure, portion));
 }
 
+/** Grams or ml in a portion. Null for a food with no known weight. */
+export const portionSize = (measure: Measure, { amount, unit }: Portion) =>
+  measure.basis === "PER_SERVING" ? null : amount * unitSize(measure, unit);
+
 /** The same quantity in another unit, rounded for display. */
 export function convertPortion(measure: Measure, portion: Portion, unit: Unit): Portion {
   if (portion.unit === unit) return portion;
   const amount = (portion.amount * unitSize(measure, portion.unit)) / unitSize(measure, unit);
   return { amount: round(amount, unit === "G" || unit === "ML" ? 1 : 2), unit };
-}
-
-/** What 1x means: one serving, or 100 g / 100 ml when there is no serving. */
-export function basePortion(measure: Measure, unit?: Unit): Portion {
-  const [first, ...rest] = allowedUnits(measure);
-  const one: Portion = first === "SERVING" ? { amount: 1, unit: first } : { amount: 100, unit: first };
-  return unit && rest.includes(unit) ? convertPortion(measure, one, unit) : one;
 }
 
 export type Total = { value: number; unknown: number };
@@ -83,14 +78,13 @@ export function toStored(
   values: Nutrition,
   per: "SERVING" | "100G" | "100ML",
   serving: { size: number | null; unit: "G" | "ML" },
-): { basis: Basis; servingSize: number | null; values: Nutrition } {
+): { basis: Basis; values: Nutrition } {
   if (per !== "SERVING") {
-    return { basis: per === "100G" ? "PER_100G" : "PER_100ML", servingSize: serving.size, values: scale(values, 1) };
+    return { basis: per === "100G" ? "PER_100G" : "PER_100ML", values: scale(values, 1) };
   }
-  if (serving.size === null) return { basis: "PER_SERVING", servingSize: null, values: scale(values, 1) };
+  if (serving.size === null) return { basis: "PER_SERVING", values: scale(values, 1) };
   return {
     basis: serving.unit === "G" ? "PER_100G" : "PER_100ML",
-    servingSize: serving.size,
     values: scale(values, 100 / serving.size),
   };
 }

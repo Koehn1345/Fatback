@@ -1,4 +1,5 @@
 import { normalizeBarcode } from "./barcode";
+import { labelUnits } from "./count-units";
 import { type Basis, mapNutrients, type Nutrient, round } from "./nutrition";
 import { amount, isObject, type OnlineFood, type Raw, text, tidyName } from "./online-food";
 
@@ -43,6 +44,7 @@ export function parseOffProduct(body: unknown): OnlineFood | null {
     return value === null ? null : round(value);
   });
 
+  const label = servingLabel(text(product.serving_size));
   const size = amount(product.serving_quantity);
   const unit = text(product.serving_quantity_unit).toLowerCase();
   const fits = (unit === "g" && basis === "PER_100G") || (unit === "ml" && basis === "PER_100ML");
@@ -55,6 +57,6 @@ export function parseOffProduct(body: unknown): OnlineFood | null {
     basis,
     ...values,
     calories: values.calories ?? (kj === null ? null : round(kj / KJ_PER_KCAL)),
-    servings: size && fits ? [{ label: servingLabel(text(product.serving_size)), size: round(size) }] : [],
+    units: basis === "PER_SERVING" ? labelUnits(label, 1) : size && fits ? labelUnits(label, size) : [],
   };
 }

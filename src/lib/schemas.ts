@@ -35,10 +35,15 @@ const barcode = z
 /** A null day means today, decided by the server at the moment of saving. */
 const when = { id, day: day.nullable(), meal };
 
-const portion = { amount, unit };
+/** What 1 of something holds. Lookups and typed answers both end up here. */
+const unitSize = z.number({ error: "Enter what 1 weighs." }).min(0.001, "The weight of 1 must be more than zero.").max(MAX);
+const newUnit = z.object({ name: z.string().trim().max(100).transform((s) => s || "each"), size: unitSize, isEstimate: z.boolean() });
+/** `count` names the food's unit being counted. `newUnit` is one to save to the food first, and count in. */
+const portion = { amount, unit, count: z.string().max(100).nullable(), newUnit: newUnit.nullable() };
+const portionInput = z.object(portion);
+export type PortionInput = z.infer<typeof portionInput>;
 export const logFoodInput = z.object({ ...when, foodId: id, ...portion });
-/** `serving` is the position of the chosen serving size in the food's list. */
-export const logOnlineInput = z.object({ ...when, source: z.enum(["USDA", "OPEN_FOOD_FACTS"]), sourceId: z.string().regex(/^\d{1,14}$/), serving: z.number().int().min(0).max(200).nullable(), ...portion });
+export const logOnlineInput = z.object({ ...when, source: z.enum(["USDA", "OPEN_FOOD_FACTS"]), sourceId: z.string().regex(/^\d{1,14}$/), ...portion });
 /** Each new entry's id comes from the phone. A null meal keeps each entry's own meal. */
 const copies = z.array(z.object({ id, from: id })).min(1).max(200);
 export const copyInput = z.object({ day: day.nullable(), meal: meal.nullable(), copies });
@@ -51,7 +56,8 @@ export const favoriteInput = z.object({ id, isFavorite: z.boolean() });
 export const quickAddInput = z
   .object({ ...when, name: z.string().trim().max(200), ...nutrition, calories: z.number({ error: "Enter the calories." }).min(0).max(MAX) })
   .refine(sugarFits, sugarMessage);
-export const editPortionInput = z.object({ id, meal, amount, unit });
+export const editPortionInput = z.object({ id, meal, ...portion });
+export const editMealItemInput = z.object({ id, ...portion });
 export const editQuickAddInput = z
   .object({ id, meal, name, ...nutrition, calories: z.number({ error: "Enter the calories." }).min(0).max(MAX) })
   .refine(sugarFits, sugarMessage);
@@ -62,9 +68,9 @@ export const foodInput = z
     brand: shortText,
     barcode,
     per: z.enum(["SERVING", "100G", "100ML"]),
-    servingLabel: shortText,
-    servingSize: z.number().min(0.001, "The serving size must be more than zero.").max(MAX).nullable(),
-    servingUnit: z.enum(["G", "ML"]),
+    /** The first is what "1 serving" of nutrition means. Its size is null when the label gives no weight. */
+    units: z.array(z.object({ id: id.nullable(), name: z.string().trim().max(100), size: z.number().min(0.001, "The weight of 1 must be more than zero.").max(MAX).nullable() })).max(60),
+    sizeUnit: z.enum(["G", "ML"]),
     ...nutrition,
   })
   .refine(sugarFits, sugarMessage);
@@ -101,6 +107,7 @@ export const entryInput = z.object({
   base: z.object(nutrition),
   servingSize: z.number().positive().nullable(),
   servingLabel: text.nullable(),
+  foodUnitId: id.nullable(),
   createdAt: z.iso.datetime(),
 });
 export type Entry = z.infer<typeof entryInput>;

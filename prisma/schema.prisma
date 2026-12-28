@@ -55,9 +55,9 @@ model Food {
   /// Part of carbsG. Never added to calories.
   sugarG   Decimal? @db.Decimal(9, 3)
 
-  /// Grams or ml in one serving; null if unknown
+  // Copies of the first count unit, kept so the version before FoodUnit still
+  // works after a rollback. Nothing reads them except loadUnits.
   servingSize  Decimal? @db.Decimal(9, 3)
-  /// e.g. "1 slice"
   servingLabel String?
 
   isFavorite  Boolean   @default(false)
@@ -68,11 +68,35 @@ model Food {
   createdAt   DateTime  @default(now()) @db.Timestamptz
   updatedAt   DateTime  @updatedAt @db.Timestamptz
 
+  /// When all of USDA's household portions were copied in; null for foods saved before this
+  unitsLoadedAt DateTime? @db.Timestamptz
+
+  units      FoodUnit[]
   entries    LogEntry[]
   savedItems SavedMealItem[]
 
   @@unique([source, sourceId])
   @@index([name])
+}
+
+/// One way to count a food: "large egg", "slice", "serving"
+model FoodUnit {
+  id         String  @id @default(uuid()) @db.Uuid
+  foodId     String  @db.Uuid
+  food       Food    @relation(fields: [foodId], references: [id], onDelete: Cascade)
+  /// 0 is the food's original serving, or its first unit
+  position   Int
+  name       String
+  /// What 1 holds: grams, or ml for liquids. For a food with no known weight, servings.
+  size       Decimal @db.Decimal(9, 3)
+  /// Shown as an estimate until I correct it
+  isEstimate Boolean @default(false)
+
+  entries    LogEntry[]
+  savedItems SavedMealItem[]
+
+  @@unique([foodId, position])
+  @@unique([foodId, name])
 }
 
 /// One logged item. Holds its own copy of the nutrition values.
@@ -92,6 +116,9 @@ model LogEntry {
 
   amount Decimal @default(1) @db.Decimal(9, 3)
   unit   Unit    @default(SERVING)
+  /// Which count unit, when unit is SERVING. Null on older rows: the food's original serving.
+  foodUnitId String?   @db.Uuid
+  foodUnit   FoodUnit? @relation(fields: [foodUnitId], references: [id], onDelete: Restrict)
 
   // Totals for the portion eaten (what the day adds up)
   calories Decimal? @db.Decimal(9, 3)
@@ -137,6 +164,9 @@ model SavedMealItem {
   name   String
   amount Decimal @default(1) @db.Decimal(9, 3)
   unit   Unit    @default(SERVING)
+  /// Which count unit, when unit is SERVING. Null on older rows: the food's original serving.
+  foodUnitId String?   @db.Uuid
+  foodUnit   FoodUnit? @relation(fields: [foodUnitId], references: [id], onDelete: Restrict)
 
   // Only used for quick-add items, which have no food
   calories Decimal? @db.Decimal(9, 3)
