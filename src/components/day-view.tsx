@@ -3,16 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import type { Food } from "@/lib/data";
-import { addDays, type Day, formatDay, mealAt, MEALS } from "@/lib/dates";
+import { copyEntries, deleteEntries } from "@/app/actions";
+import type { MyFood, Recent, SavedMeal } from "@/lib/data";
+import { addDays, type Day, formatDay, mealAt, type Meal, MEALS } from "@/lib/dates";
 import { kcal, MEAL_LABEL, number, portionLabel } from "@/lib/format";
 import { sumNutrition } from "@/lib/nutrition";
 import type { Entry } from "@/lib/schemas";
 import type { Targets } from "@/lib/targets";
 import { AddSheet } from "./add-sheet";
+import { copiesOf } from "./copies";
 import { EntrySheet } from "./entry-sheet";
+import { MealSheet } from "./meal-sheet";
 import { IconButton } from "./sheet";
 import { Summary } from "./summary";
+import { useAction, useToast } from "./toast";
 
 type Props = {
   day: Day;
@@ -21,17 +25,34 @@ type Props = {
   followsToday: boolean;
   timezone: string;
   entries: Entry[];
+  /** What was logged the day before, for copying. */
+  previous: Entry[];
   targets: Targets | null;
-  foods: Food[];
+  foods: MyFood[];
+  recents: Recent[];
+  meals: SavedMeal[];
 };
 
-export function DayView({ day, today, followsToday, timezone, entries, targets, foods }: Props) {
+export function DayView({ day, today, followsToday, timezone, entries, previous, targets, foods, recents, meals }: Props) {
   const router = useRouter();
+  const toast = useToast();
+  const { run, pending } = useAction();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Entry | null>(null);
+  const [openMeal, setOpenMeal] = useState<Meal | null>(null);
   const go = (to: Day) => router.push(to === today ? "/" : `/?day=${to}`, { scroll: false });
   const swipe = useSwipe((direction) => go(addDays(day, direction)));
   const relative = day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : day === addDays(today, 1) ? "Tomorrow" : null;
+  const target = followsToday ? null : day;
+  const previousName = day === today ? "yesterday" : formatDay(addDays(day, -1), { weekday: "long" });
+
+  function copyPrevious(meal: Meal | null) {
+    const copies = copiesOf(previous.filter((e) => meal === null || e.meal === meal));
+    run(
+      () => copyEntries({ day: target, meal, copies }),
+      () => toast({ message: `Copied ${meal ? `${MEAL_LABEL[meal].toLowerCase()} from ` : ""}${previousName}`, undo: () => deleteEntries(copies.map((c) => c.id)) }),
+    );
+  }
 
   return (
     <div {...swipe} className="min-h-[70dvh] touch-pan-y">
@@ -51,24 +72,40 @@ export function DayView({ day, today, followsToday, timezone, entries, targets, 
 
       <Summary totals={sumNutrition(entries)} targets={targets} day={day} canSetTargets={day >= today} />
 
+      {entries.length === 0 && previous.length > 0 && (
+        <button className="btn-quiet mt-4 w-full" disabled={pending} onClick={() => copyPrevious(null)}>
+          Copy all of {previousName}
+        </button>
+      )}
+
       {MEALS.map((meal) => {
         const items = entries.filter((e) => e.meal === meal);
         const { calories } = sumNutrition(items);
         return (
-          <section key={meal} className="mt-5">
-            <h2 className="flex items-baseline justify-between px-1 font-bold">
-              {MEAL_LABEL[meal]}
+          <section key={meal} className="mt-3">
+            <div className="flex min-h-12 items-center justify-between pl-1">
+              <h2 className="font-bold">{MEAL_LABEL[meal]}</h2>
               {items.length > 0 && (
-                <span className="text-sm font-medium text-muted tabular-nums">
-                  {number(calories.value)}
-                  {calories.unknown > 0 && "+"} kcal
-                </span>
+                <div className="flex items-center text-muted">
+                  <span className="text-sm font-medium tabular-nums">
+                    {number(calories.value)}
+                    {calories.unknown > 0 && "+"} kcal
+                  </span>
+                  <IconButton label={`Copy or save ${MEAL_LABEL[meal].toLowerCase()}`} icon="M5 12h.01M12 12h.01M19 12h.01" onClick={() => setOpenMeal(meal)} />
+                </div>
               )}
-            </h2>
+            </div>
             {items.length === 0 ? (
-              <p className="px-1 py-2 text-muted">Nothing logged</p>
+              <div className="flex min-h-12 items-center justify-between px-1 text-muted">
+                <p>Nothing logged</p>
+                {entries.length > 0 && previous.some((e) => e.meal === meal) && (
+                  <button className="min-h-12 pl-3 font-semibold text-accent" disabled={pending} onClick={() => copyPrevious(meal)}>
+                    Copy {previousName}
+                  </button>
+                )}
+              </div>
             ) : (
-              <ul className="card mt-1 divide-y divide-line">
+              <ul className="card divide-y divide-line">
                 {items.map((entry) => (
                   <li key={entry.id}>
                     <button onClick={() => setEditing(entry)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left">
@@ -96,8 +133,9 @@ export function DayView({ day, today, followsToday, timezone, entries, targets, 
         </button>
       </div>
 
-      {adding && <AddSheet day={followsToday ? null : day} initialMeal={mealAt(timezone)} foods={foods} onClose={() => setAdding(false)} />}
+      {adding && <AddSheet day={target} initialMeal={mealAt(timezone)} {...{ foods, recents, meals }} onClose={() => setAdding(false)} />}
       {editing && <EntrySheet entry={editing} onClose={() => setEditing(null)} />}
+      {openMeal && <MealSheet meal={openMeal} entries={entries.filter((e) => e.meal === openMeal)} day={day} today={today} onClose={() => setOpenMeal(null)} />}
     </div>
   );
 }

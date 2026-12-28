@@ -2,23 +2,24 @@
 
 import { useState } from "react";
 import { setFoodArchived } from "@/app/actions";
-import type { Food } from "@/lib/data";
+import type { MyFood } from "@/lib/data";
 import { kcal, portionLabel } from "@/lib/format";
 import { basePortion, nutritionFor } from "@/lib/nutrition";
-import { searchFoods } from "./add-sheet";
+import { searchFoods } from "./food-search";
+import { FavoriteButton } from "./favorite-button";
 import { FoodForm } from "./food-form";
 import { Sheet } from "./sheet";
 import { useAction, useToast } from "./toast";
 
-export function FoodList({ foods }: { foods: Food[] }) {
+export function FoodList({ foods }: { foods: MyFood[] }) {
   const toast = useToast();
   const { run, pending } = useAction();
   const [search, setSearch] = useState("");
-  const [open, setOpen] = useState<Food | "new" | null>(null);
+  const [open, setOpen] = useState<MyFood | "new" | null>(null);
   const found = searchFoods(foods, search);
   const close = () => setOpen(null);
 
-  const remove = (food: Food) =>
+  const remove = (food: MyFood) =>
     run(() => setFoodArchived(food.id, true), () => {
       close();
       toast({ message: `Deleted ${food.name}`, undo: () => setFoodArchived(food.id, false) });
@@ -62,7 +63,7 @@ export function FoodList({ foods }: { foods: Food[] }) {
         </Sheet>
       )}
       {open && open !== "new" && (
-        <Sheet title="Edit food" onClose={close}>
+        <Sheet title="Edit food" onClose={close} action={<FavoriteButton food={open} />}>
           <p className="mb-3 text-sm text-muted">Changes apply from now on. Food you already logged keeps its old values.</p>
           <FoodForm food={open} onSaved={close} />
           <button className="btn w-full text-over" disabled={pending} onClick={() => remove(open)}>

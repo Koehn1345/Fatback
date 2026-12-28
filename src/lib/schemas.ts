@@ -25,7 +25,20 @@ const shortText = z.string().trim().max(100).transform((s) => s || null);
 /** A null day means today, decided by the server at the moment of saving. */
 const when = { id, day: day.nullable(), meal };
 
-export const logFoodInput = z.object({ ...when, foodId: id, amount, unit });
+const portion = { amount, unit };
+export const logFoodInput = z.object({ ...when, foodId: id, ...portion });
+export const fdcId = z.string().regex(/^\d{1,12}$/);
+/** `serving` is the position of the chosen serving size in USDA's list. */
+export const logUsdaInput = z.object({ ...when, fdcId, serving: z.number().int().min(0).max(200).nullable(), ...portion });
+/** Each new entry's id comes from the phone. A null meal keeps each entry's own meal. */
+const copies = z.array(z.object({ id, from: id })).min(1).max(200);
+export const copyInput = z.object({ day: day.nullable(), meal: meal.nullable(), copies });
+export const logSavedMealInput = z.object({ day: day.nullable(), meal, mealId: id, copies });
+export const ids = z.array(id).min(1).max(200);
+export const saveMealInput = z.object({ name, entryIds: ids });
+/** `keep` lists the items that stay. */
+export const updateMealInput = z.object({ id, name, keep: ids });
+export const favoriteInput = z.object({ id, isFavorite: z.boolean() });
 export const quickAddInput = z
   .object({ ...when, name: z.string().trim().max(200), ...nutrition, calories: z.number({ error: "Enter the calories." }).min(0).max(MAX) })
   .refine(sugarFits, sugarMessage);

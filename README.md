@@ -23,8 +23,9 @@ npm run dev               # http://localhost:3000
 | `DATABASE_URL` | Postgres connection string |
 | `PASSCODE_HASH` | Scrypt hash of your passcode, from `npm run hash-passcode` |
 | `SESSION_SECRET` | At least 32 random characters. Signs the sign-in cookie. |
+| `USDA_API_KEY` | Free [FoodData Central key](https://fdc.nal.usda.gov/api-key-signup) for food search. Without it, only your own foods are searchable. |
 
-These are read on the server only. Never commit `.env`.
+These are read on the server only. Never commit `.env`. When the server starts, its log says whether `PASSCODE_HASH` and `USDA_API_KEY` work.
 
 **Change your passcode:** run `npm run hash-passcode`, replace `PASSCODE_HASH`, and redeploy. Every device is signed out.
 
@@ -33,7 +34,7 @@ These are read on the server only. Never commit `.env`.
 ## Deploy to Railway
 
 1. Create a project with a Postgres database and a service connected to this GitHub repository.
-2. Set the service's variables: `DATABASE_URL` to `${{Postgres.DATABASE_URL}}`, plus `PASSCODE_HASH` and `SESSION_SECRET`.
+2. Set the service's variables: `DATABASE_URL` to `${{Postgres.DATABASE_URL}}`, plus `PASSCODE_HASH`, `SESSION_SECRET` and `USDA_API_KEY`.
 3. In the service's settings, set the pre-deploy command to `npm run db:migrate` and the health check path to `/api/health`.
 4. Generate a public domain. Phone cameras and installing the app both need its HTTPS address.
 
@@ -76,6 +77,9 @@ TEST_DATABASE_URL="postgresql://..." npm test
 - **Nutrition is stored per 100 g or 100 ml**, plus a serving size. Foods with no known weight are stored per serving and can't be logged by weight.
 - **Each log entry keeps its own copy** of the food's values, so correcting a food never changes past days.
 - **Unknown isn't zero.** A missing value is stored as null, and totals that include one are marked with a +.
+- **Search looks at your own foods first**, then USDA FoodData Central. A USDA food is saved to your foods the first time you log it, and later imports never overwrite your corrections.
+- **Recent foods** are ranked by how often and how lately you logged them in the last 90 days.
+- **Copies and saved meals use a food's current values**, so corrections carry over to them.
 - **Sugar is part of carbs** and is never added to calories.
 - **Targets have start dates.** Saving new ones takes effect today, and a past day uses the targets that were in force then.
 - **A day is a calendar date** in the timezone from Settings, fixed when the food is logged.

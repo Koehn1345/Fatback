@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 /** A bottom sheet. Mount it to open it; `onClose` should unmount it. */
-export function Sheet({ title, onClose, onBack, children }: { title: string; onClose: () => void; onBack?: () => void; children: React.ReactNode }) {
+export function Sheet({ title, onClose, onBack, action, children }: { title: string; onClose: () => void; onBack?: () => void; action?: React.ReactNode; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -35,6 +35,7 @@ export function Sheet({ title, onClose, onBack, children }: { title: string; onC
             <span className="w-2" />
           )}
           <h2 className="flex-1 truncate text-lg font-bold">{title}</h2>
+          {action}
           <IconButton label="Close" onClick={onClose} icon="M6 6l12 12M18 6L6 18" />
         </header>
         {children}
@@ -43,10 +44,10 @@ export function Sheet({ title, onClose, onBack, children }: { title: string; onC
   );
 }
 
-export function IconButton({ label, icon, onClick, disabled }: { label: string; icon: string; onClick: () => void; disabled?: boolean }) {
+export function IconButton({ label, icon, onClick, disabled, pressed }: { label: string; icon: string; onClick: () => void; disabled?: boolean; pressed?: boolean }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} disabled={disabled} className="flex size-12 shrink-0 items-center justify-center rounded-full">
-      <svg viewBox="0 0 24 24" className="size-6 fill-none stroke-current stroke-2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <button type="button" aria-label={label} aria-pressed={pressed} onClick={onClick} disabled={disabled} className="group flex size-12 shrink-0 items-center justify-center rounded-full">
+      <svg viewBox="0 0 24 24" className="size-6 fill-none stroke-current stroke-2 group-aria-pressed:fill-current group-aria-pressed:text-accent" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d={icon} />
       </svg>
     </button>

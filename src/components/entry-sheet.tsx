@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { deleteEntry, editPortion, editQuickAdd, restoreEntry } from "@/app/actions";
+import { deleteEntries, editPortion, editQuickAdd, restoreEntry } from "@/app/actions";
 import type { Entry } from "@/lib/schemas";
 import { FormError, MealChoice, NutritionFields, nutritionText, readNutrition, TextField, useError } from "./fields";
 import { PortionPicker, portionText, readPortion } from "./portion-picker";
@@ -31,7 +31,7 @@ export function EntrySheet({ entry, onClose }: { entry: Entry; onClose: () => vo
   }
 
   const remove = () =>
-    run(() => deleteEntry(id), () => {
+    run(() => deleteEntries([id]), () => {
       onClose();
       toast({ message: `Deleted ${entry.name}`, undo: () => restoreEntry(entry) });
     }, setError);
