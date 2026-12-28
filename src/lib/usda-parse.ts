@@ -114,5 +114,9 @@ export function parseUsdaSearch(body: unknown): UsdaFood[] {
   return foods.sort((a, b) => Number(a.calories === null) - Number(b.calories === null));
 }
 
+/** USDA ranks "banana powder" above "Bananas, raw". The plainest foods have the shortest names, so those go first. */
+export const plainestFirst = (foods: UsdaFood[]) =>
+  foods.toSorted((a, b) => Number(a.calories === null) - Number(b.calories === null) || a.name.length - b.name.length);
+
 /** USDA reads some punctuation as search operators, so only words are sent. */
 export const cleanQuery = (query: string) => query.replace(/[^\p{L}\p{N}%.' ]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100);

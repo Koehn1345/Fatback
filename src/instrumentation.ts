@@ -15,7 +15,8 @@ async function checkUsda() {
     const { getUsdaFood, searchUsda } = await import("./lib/usda");
     const { basic, branded } = await searchUsda("banana");
     const food = basic[0] && (await getUsdaFood(basic[0].fdcId));
-    console.log(`USDA search works: ${basic.length} basic foods, ${branded.length} branded, ${food?.servings.length ?? 0} serving sizes for "${food?.name}".`);
+    const names = basic.slice(0, 3).map((f) => f.name).join("; ");
+    console.log(`USDA search works: ${basic.length} basic foods (${names}), ${branded.length} branded, ${food?.servings.length ?? 0} serving sizes for the first.`);
   } catch (error) {
     console.error(`USDA search doesn't work: ${error instanceof Error ? error.message : "unknown error"}`);
   }

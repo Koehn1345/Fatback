@@ -1,5 +1,5 @@
 import "server-only";
-import { cleanQuery, parseUsdaFood, parseUsdaSearch, type UsdaFood } from "./usda-parse";
+import { cleanQuery, parseUsdaFood, parseUsdaSearch, plainestFirst, type UsdaFood } from "./usda-parse";
 
 const API = "https://api.nal.usda.gov/fdc/v1";
 const TIMEOUT_MS = 8000;
@@ -53,8 +53,8 @@ export async function searchUsda(query: string): Promise<UsdaResults> {
   if (!words) return { basic: [], branded: [] };
   const search = (dataType: string[], pageSize: number) =>
     request("/foods/search", { query: words, dataType, pageSize, requireAllWords: true }).then(parseUsdaSearch);
-  const [basic, branded] = await Promise.all([search(["Foundation", "SR Legacy", "Survey (FNDDS)"], 12), search(["Branded"], 20)]);
-  return { basic, branded };
+  const [basic, branded] = await Promise.all([search(["Foundation", "SR Legacy", "Survey (FNDDS)"], 50), search(["Branded"], 20)]);
+  return { basic: plainestFirst(basic).slice(0, 15), branded };
 }
 
 /** Everything USDA has on one food, including its serving sizes. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanQuery, parseUsdaFood, parseUsdaSearch, tidyName } from "@/lib/usda-parse";
+import { cleanQuery, parseUsdaFood, parseUsdaSearch, plainestFirst, tidyName } from "@/lib/usda-parse";
 
 const hit = (nutrientNumber: string, value: number, unitName = "G") => ({ nutrientNumber, value, unitName });
 const detail = (number: string, amount: number, unitName = "g") => ({ nutrient: { number, unitName }, amount });
@@ -106,6 +106,11 @@ it("drops repeats of a product and anything unreadable from a search", () => {
 it("lists foods with unknown calories last", () => {
   const unknown = { ...yogurt, fdcId: 1, gtinUpc: "", foodNutrients: [] };
   expect(parseUsdaSearch({ foods: [unknown, yogurt] }).map((f) => f.fdcId)).toEqual(["2756285", "1"]);
+});
+
+it("puts the plainest basic foods first", () => {
+  const foods = ["Bananas, dehydrated, or banana powder", "Bananas, raw"].map((description, i) => ({ ...yogurt, gtinUpc: "", fdcId: i + 1, description }));
+  expect(plainestFirst(parseUsdaSearch({ foods })).map((f) => f.name)).toEqual(["Bananas, raw", "Bananas, dehydrated, or banana powder"]);
 });
 
 it("tidies names and queries", () => {
